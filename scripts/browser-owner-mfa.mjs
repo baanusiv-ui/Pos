@@ -5,8 +5,8 @@ import {build} from 'esbuild';
 const {chromium}=createRequire(import.meta.url)(process.env.POS_BROWSER_TOOL_PATH);
 // Bundle the actual login entry. Only external boundaries and post-login screens are replaced.
 const bundle=await build({
- entryPoints:['src/supabase-candidate.tsx'],bundle:true,write:false,loader:{'.css':'empty'},
- define:{'process.env.NODE_ENV':'"production"'},
+ entryPoints:['src/supabase-candidate.tsx'],bundle:true,write:false,loader:{'.css':'empty','.jpg':'dataurl'},
+ define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'},
  plugins:[{name:'isolated-auth',setup(b){
   const replacements={
    'browser.mjs':'export const createCandidateBrowserClient=(_key,storage)=>{window.selectedStorage=storage===localStorage?"persistent":"tab";return window.fixture}',
@@ -67,7 +67,7 @@ try{
     }
    }};
    window.fetch=async(url,options)=>{
-    if(url==='/api/candidate/config')return Response.json({ownerPreview:mode!=='enroll'});
+    if(url==='/api/candidate/config')return Response.json({ownerPreview:mode!=='enroll',publishableKey:'sb_publishable_fixture'});
     if(url!=='/api/candidate/session')throw Error('Unexpected route');
     const token=options.headers.Authorization.split(' ')[1];
     calls.push(token);
@@ -87,7 +87,7 @@ try{
   await page.waitForFunction(()=>window.selectedStorage);
   assert.equal(await page.evaluate(()=>window.selectedStorage),mode==='totp'?'persistent':'tab');
   await page.waitForFunction(()=>window.calls.includes('initial'));
-  if(mode!=='enroll')await page.getByText(/Restricted owner preview/).waitFor();
+  if(mode!=='enroll')await page.getByText(/Verified owner access/).waitFor();
   const setup=['setup','invalid','revoked','setupExpired','setupDenied'].includes(mode);
   if(mode==='otherOutlet')assert.equal(await page.getByText('Set up authenticator').count(),0);
   await page.getByRole('button',{name:setup?'Set up authenticator':mode==='enroll'?/Set up or verify/:/Verify existing/}).click();
@@ -95,7 +95,7 @@ try{
   if(enrolled){
    await page.getByText('fixture',{exact:true}).waitFor();
    await page.getByRole('img',{name:/Scan this QR/}).waitFor();
-   await page.waitForFunction(()=>document.querySelector('.auth img')?.naturalWidth>0);
+   await page.waitForFunction(()=>document.querySelector('.auth img[alt*="Scan this QR"]')?.naturalWidth>0);
    assert.equal(await page.getByText('Authorized dashboard').count(),0);
   }
   if(!['expired','missing','api','enroll','setupExpired','revoked','otherOutlet'].includes(mode)){

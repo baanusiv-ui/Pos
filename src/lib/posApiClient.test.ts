@@ -123,4 +123,30 @@ describe('posApiClient PR #129 contract', () => {
       expect(init?.cache).toBe('no-store');
     }
   });
+
+  it('keeps loopback harnesses same-origin when VITE_API_BASE_URL is unset and preserves Render fallback on preview hosts', async () => {
+    const { resolveApiBaseUrl, DEFAULT_RENDER_BACKEND_URL } = await import('./apiBase');
+
+    // Isolated loopback browser tests (no VITE_API_BASE_URL) stay same-origin.
+    expect(resolveApiBaseUrl(undefined, { origin: 'http://127.0.0.1:41234', hostname: '127.0.0.1' })).toEqual({ url: '', error: null });
+    expect(resolveApiBaseUrl('', { origin: 'http://localhost:41234', hostname: 'localhost' })).toEqual({ url: '', error: null });
+
+    // Explicit VITE_API_BASE_URL still wins on loopback (local Vite dev with .env).
+    expect(resolveApiBaseUrl(DEFAULT_RENDER_BACKEND_URL, { origin: 'http://localhost:3000', hostname: 'localhost' })).toEqual({
+      url: DEFAULT_RENDER_BACKEND_URL,
+      error: null,
+    });
+
+    // Non-loopback preview hosts fall back to Render backend.
+    expect(resolveApiBaseUrl(undefined, { origin: 'https://ais-dev-example.run.app', hostname: 'ais-dev-example.run.app' })).toEqual({
+      url: DEFAULT_RENDER_BACKEND_URL,
+      error: null,
+    });
+
+    // Approved POS origins always stay same-origin.
+    expect(resolveApiBaseUrl(DEFAULT_RENDER_BACKEND_URL, { origin: 'https://pos.96degree.co.in', hostname: 'pos.96degree.co.in' })).toEqual({
+      url: '',
+      error: null,
+    });
+  });
 });

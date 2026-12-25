@@ -70,7 +70,7 @@ mountFinance(app,runtime,express);
 const {chromium}=createRequire(import.meta.url)(process.env.POS_BROWSER_TOOL_PATH);
 // Bundle the actual login entry. Only external boundaries are replaced.
 const bundle=await build({
- entryPoints:['src/supabase-candidate.tsx'],bundle:true,write:false,format:"iife",loader:{'.css':'empty','.svg':'empty','.jpg':'empty'},
+ entryPoints:['src/supabase-candidate.tsx'],bundle:true,write:false,format:"iife",loader:{'.css':'empty','.svg':'empty','.jpg':'dataurl'},
  define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'},
  plugins:[{name:'isolated-auth',setup(b){
   const replacements={
@@ -159,7 +159,7 @@ try{
   const network=window.fetch.bind(window);
   window.fetch=async(path,opts)=>{
    window.calls.push(path);
-   if(path==='/api/candidate/config')return Response.json({ownerPreview:true,googleOwnerClientId:'fixture'});
+   if(path==='/api/candidate/config')return Response.json({ownerPreview:true,publishableKey:'sb_publishable_fixture',googleOwnerClientId:'fixture'});
    if(path.startsWith('/api/candidate/google-owner/'))return network(path,opts);
    if(path.endsWith('/session')){
     window.calls.push(token);
@@ -174,7 +174,7 @@ try{
  const button=page.getByRole('button',{name:'Continue with Google'});
  await button.waitFor();
  assert.equal(await page.locator('input').count(),0);
- assert.equal(await page.getByRole('button').count(),1);
+ assert.deepEqual(await page.getByRole('button').allTextContents(),['தமிழ்','Continue with Google']);
  await button.click();
  await page.getByText(/COOKIE_MISSING/).waitFor();
  await page.getByRole('button',{name:'Retry'}).click();

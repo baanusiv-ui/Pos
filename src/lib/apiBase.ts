@@ -47,35 +47,51 @@ function normalizeApiBaseUrl(raw: unknown): NormalizedResult {
   }
 }
 
-function resolveBaseUrl(): NormalizedResult {
-  const normalized = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+export function resolveApiBaseUrl(
+  rawEnv: unknown,
+  loc?: { origin: string; hostname: string } | null,
+): NormalizedResult {
+  const normalized = normalizeApiBaseUrl(rawEnv);
   if (normalized.error) return normalized;
 
-  if (typeof window !== 'undefined') {
-    const currentOrigin = window.location.origin;
+  if (loc) {
     // Stay same-origin on approved hosts so Sec-Fetch-Site: same-origin and
     // __Host-pos-google-owner cookies work without cross-origin restrictions.
-    if (APPROVED_POS_ORIGINS.includes(currentOrigin)) {
+    if (APPROVED_POS_ORIGINS.includes(loc.origin)) {
       return { url: '', error: null };
     }
   }
 
-  // Always target the configured Render origin (or verified Render default)
-  // rather than letting API requests fall through to a static frontend SPA shell.
+  // Always target the configured Render origin when explicitly configured
+  // (for example .env during local Vite dev/preview or Cloudflare Pages).
   if (normalized.url) {
     return normalized;
   }
 
+  // Isolated loopback test harnesses (127.0.0.1/localhost without
+  // VITE_API_BASE_URL) serve local Express APIs on the same origin.
+  const host = loc?.hostname?.toLowerCase();
+  if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') {
+    return { url: '', error: null };
+  }
+
   return { url: DEFAULT_RENDER_BACKEND_URL, error: null };
+}
+
+function resolveBaseUrl(): NormalizedResult {
+  const rawEnv = (import.meta as { env?: Record<string, unknown> }).env?.VITE_API_BASE_URL;
+  const loc = typeof window !== 'undefined' ? window.location : null;
+  return resolveApiBaseUrl(rawEnv, loc);
 }
 
 const resolved = resolveBaseUrl();
 
 export const API_BASE_URL = resolved.url;
 export const API_BASE_URL_ERROR = resolved.error;
+const rawConfiguredViteUrl = (import.meta as { env?: Record<string, unknown> }).env?.VITE_API_BASE_URL;
 export const CONFIGURED_VITE_API_BASE_URL =
-  typeof import.meta.env.VITE_API_BASE_URL === 'string' && import.meta.env.VITE_API_BASE_URL.trim()
-    ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+  typeof rawConfiguredViteUrl === 'string' && rawConfiguredViteUrl.trim()
+    ? rawConfiguredViteUrl.trim().replace(/\/+$/, '')
     : DEFAULT_RENDER_BACKEND_URL;
 
 export function apiUrl(path: string): string {
