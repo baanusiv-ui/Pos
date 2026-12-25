@@ -45,6 +45,19 @@ async function checked<T>(request:()=>Promise<AuthResponse<T>>,message:string):P
  }
 }
 
+const dailyOwnerKey='paanagam-pos-google-owner-v1';
+const dailyOwnerDateKey='paanagam-pos-google-owner-date-v1';
+const productionDailyLogin=()=>location.origin==='https://pos.96degree.co.in';
+const istDay=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
+function dailyOwnerStorage(){
+ const storage=localStorage;
+ if(storage.getItem(dailyOwnerDateKey)!==istDay()){
+  for(const key of Object.keys(storage))if(key===dailyOwnerKey||key.startsWith(dailyOwnerKey+'-'))storage.removeItem(key);
+  storage.removeItem(dailyOwnerDateKey);
+ }
+ return storage;
+}
+
 const rememberKey='paanagam-pos-private-browser-v1';
 function privateBrowserStorage(ownerPreview:boolean){
  try{
@@ -273,6 +286,7 @@ function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:stri
 
  const epoch=useRef(0);
  const token=useCallback(async()=>{
+  if(productionDailyLogin()&&localStorage.getItem(dailyOwnerDateKey)!==istDay())return null;
   const r=await client.auth.getSession();
   return r.error?null:r.data.session?.access_token??null;
  },[client]);
@@ -284,6 +298,7 @@ function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:stri
   identity()?.disableAutoSelect();
   try{
    const result=await client.auth.signOut({scope:'local'});
+   if(productionDailyLogin())localStorage.removeItem(dailyOwnerDateKey);
    setState(result.error?'error':'login');
   }catch{setState('error');}
  },[client]);
@@ -292,7 +307,7 @@ function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:stri
   try{
    const t=await token();
    if(attempt!==epoch.current)return;
-   if(!t){setState('login');return;}
+   if(!t){if(productionDailyLogin()&&localStorage.getItem(dailyOwnerDateKey)!==istDay()){await logout();return;}setState('login');return;}
    const r=await fetch(apiUrl('/api/candidate/session'),{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'include'});
    const a=await r.json();
    if(attempt!==epoch.current)return;
@@ -355,7 +370,7 @@ function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:stri
     api.initialize({client_id:clientId,nonce,auto_select:false,callback:async result=>{
      if(!active||submitted)return;
      submitted=true;
-     try{await broker.acceptCredential(result?.credential);if(active)await verify();}
+     try{await broker.acceptCredential(result?.credential);if(productionDailyLogin())localStorage.setItem(dailyOwnerDateKey,istDay());if(active)await verify();}
      catch(error){fail(googleReason(error,'CALLBACK_INVALID'));}
     }});
     target.current.replaceChildren();
@@ -462,7 +477,7 @@ export function mountStandalonePos(){
     try{
      sessionStorage.setItem('pos-storage-check','1');
      sessionStorage.removeItem('pos-storage-check');
-     client=createCandidateBrowserClient(cfg.publishableKey,sessionStorage,true);
+     client=createCandidateBrowserClient(cfg.publishableKey,productionDailyLogin()?dailyOwnerStorage():sessionStorage,true);
     }catch{
      root.render(<main className="auth"><p role="alert">Allow session storage for this site and reload (SESSION_STORAGE).</p></main>);
      return;
