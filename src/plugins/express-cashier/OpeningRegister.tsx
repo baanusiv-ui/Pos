@@ -13,7 +13,7 @@ import {ExpressCashier} from './ExpressCashier';
 import {toSavedLines,unitPrice} from './logic';
 import {checkoutQuoteFingerprint} from '../../engines/checkoutQuote';
 import {checkoutPricingProducts} from '../../engines/checkoutGstPolicy';
-import {apiUrl} from '../../lib/apiBase';
+import {callCandidateCashier} from '../../lib/posApiClient';
 import type {Language} from '../../types/domain';
 
 const registerMessages:Record<string,string>={
@@ -125,9 +125,7 @@ export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false
   const t=await token();
   signal?.throwIfAborted();
   if(!t)throw new RegisterFailure('Session expired. Sign in again.');
-  const r=await fetch(apiUrl('/api/candidate/cashier'),{signal,method:'POST',cache:'no-store',credentials:'omit',
-   headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},
-   body:JSON.stringify({op,input,shiftId:state?.activeShift?.id})});
+  const r=await callCandidateCashier(t,{op,input,shiftId:state?.activeShift?.id},signal);
   if(r.status===403){if(state?.sessionUser.role&&state.sessionUser.role!=='OWNER')logout();set(undefined);notify('Session expired. Sign in again.');}
   if(op==='open'&&r.status>=500)throw Error('Unknown shift outcome');
   if(!r.ok&&op==='workspace'){

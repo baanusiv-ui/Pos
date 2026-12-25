@@ -39,6 +39,7 @@ export function InventoryImport({
     [message, tell] = useState('');
   const store = useRef<Awaited<ReturnType<typeof inventoryDraftStore>> | undefined>(undefined);
   const [filter,setFilter]=useState('');
+  const [lineSearch,setLineSearch]=useState<Record<number,string>>({});
   const [recovery, report] = useState('');
   const saving = useRef(false);
   const submitting = useRef(false);
@@ -147,10 +148,26 @@ export function InventoryImport({
                 {headers[purchase ? 1 : 0].map((field, j) => {
                   if (!purchase && j >= 4) return null;
                   if (purchase && j === 4) return null;
-                  if (purchase && j === 5) return (
+                  if (purchase && j === 5) {
+                    const query = (lineSearch[i] ?? '').trim();
+                    const queryKey = ingredientKey(query);
+                    const activeMaster = data.master.filter((m:any) => m.active !== false);
+                    const selectedItem = activeMaster.find((m:any) =>
+                      (!row[4] || m.id === row[4]) && ingredientKey(m.name) === ingredientKey(row[5]));
+                    const filteredMaster = queryKey
+                      ? activeMaster.filter((m:any) => m === selectedItem || ingredientKey(m.name).includes(queryKey) || String(m.id).toLowerCase().includes(query.toLowerCase()))
+                      : activeMaster;
+                    return (
                     <label key={field}>Registered ingredient
-                      <select value={data.master.find((m:any) => m.active !== false &&
-                        (!row[4] || m.id === row[4]) && ingredientKey(m.name) === ingredientKey(row[5]))?.id || ''}
+                      <input
+                        type="search"
+                        aria-label={`Search ingredient line ${i + 2}`}
+                        placeholder="Search ingredient…"
+                        value={query}
+                        onChange={e => setLineSearch(prev => ({ ...prev, [i]: e.target.value }))}
+                        style={{ width: '100%', marginBottom: 4 }}
+                      />
+                      <select value={selectedItem?.id || ''}
                         onChange={e => {
                           const item = data.master.find((m:any) => m.id === e.target.value);
                           const next = rows.map(r => [...r]);
@@ -162,11 +179,12 @@ export function InventoryImport({
                           update(next);
                         }}>
                         <option value="">{row[5] || 'Choose ingredient…'}</option>
-                        {data.master.filter((m:any) => m.active !== false).map((m:any) =>
+                        {filteredMaster.map((m:any) =>
                           <option key={m.id} value={m.id}>{m.name} ({m.storageUnit || m.unit})</option>)}
                       </select>
                     </label>
-                  );
+                    );
+                  }
                   const options =
                     field === 'payment_method'
                       ? ['CASH', 'UPI', 'BANK', 'CREDIT']

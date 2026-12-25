@@ -11,24 +11,22 @@ import type {Stock} from './Receiving';
 import type {Product} from '../../types/domain';
 import type {MenuDisplay} from '../../services/menuDisplay';
 
-import {apiUrl} from '../../lib/apiBase';
+import {callCandidateOwnerAdmin} from '../../lib/posApiClient';
 
 type Token=()=>Promise<string|null>;
-export async function adminRequest(token:Token,op:string,input?:unknown){
+export async function adminRequest<T = any>(token:Token,op:string,input?:unknown):Promise<T>{
  const t=await token();
  if(!t)throw Error('Session expired');
- const r=await fetch(apiUrl('/api/candidate/owner-admin'),{method:'POST',cache:'no-store',credentials:'omit',
-  headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({op,input})});
- const v=await r.json();
- if(!r.ok||!v.ok){
+ const {status,body:v}=await callCandidateOwnerAdmin<T>(t,op,input);
+ if(status<200||status>=300||!v.ok){
   const messages:Record<string,string>={
    GOOGLE_REVERIFY_REQUIRED:'Google verification expired. Sign out and sign in with Google again, then retry.',
    INGREDIENT_REVIEW_EXPIRED:'Inventory changed or the review expired. Retry the save to re-check current inventory.',
    INGREDIENT_ALREADY_EXISTS:'One or more selected ingredients already exist or failed registration validation.'
   };
-  throw Object.assign(Error(messages[v.code]??'Owner action unavailable'),{code:v.code});
+  throw Object.assign(Error(messages[v.code??'']??'Owner action unavailable'),{code:v.code});
  }
- return v.result;
+ return v.result as T;
 }
 
 export function OwnerAdmin({token,logout,module,navigate}:{token:Token;logout:()=>void;module?:string;navigate?:(tab:string)=>void}){

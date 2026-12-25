@@ -18,7 +18,7 @@ import {formatINR as money} from '../../utils/formatters';
 import {summarize,type Summary,type FinanceRow} from '../../services/ownerFinanceModel';
 import {consolidateCashFlow} from '../../services/unifiedCashFlow';
 import {summarizePurchases} from '../../services/purchaseFinanceModel';
-import {apiUrl} from '../../lib/apiBase';
+import {callCandidateFinance} from '../../lib/posApiClient';
 
 const NAV_LABELS_TA: Record<string, string> = {
  Dashboard: 'டாஷ்போர்டு',
@@ -203,10 +203,8 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   if(owner)void (async()=>{
    const t=await token();
    if(!t||!valid)return;
-   const r=await fetch(apiUrl('/api/candidate/finance'),{method:'POST',credentials:'omit',cache:'no-store',signal:abort.signal,
-    headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({op:'list'})});
-   const body=await r.json();
-   if(valid&&r.ok&&body.ok){setFunds(summarize(body.result.rows));setManualRows(body.result.rows);}
+   const {ok,body}=await callCandidateFinance<{rows:FinanceRow[]}>(t,'list',undefined,'/api/candidate/finance',abort.signal);
+   if(valid&&ok&&body.result){setFunds(summarize(body.result.rows));setManualRows(body.result.rows);}
   })().catch(()=>{});
   return ()=>{valid=false;abort.abort()};
  },[data,owner,readOnly]);

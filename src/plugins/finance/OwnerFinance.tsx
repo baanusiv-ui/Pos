@@ -9,7 +9,7 @@ import {PurchaseFinancePanel} from './PurchaseFinancePanel';
 import {UnifiedCashFlowPanel} from './UnifiedCashFlowPanel';
 import type {CommercialFinance} from '../../services/unifiedCashFlow';
 import type {PurchaseFinanceRow} from '../../services/purchaseFinanceModel';
-import {apiUrl} from '../../lib/apiBase';
+import { callCandidateFinance } from '../../lib/posApiClient';
 
 const MESSAGES: Record<string, string> = {
   DUPLICATE_INVOICE: 'This supplier invoice number is already recorded. Reverse the earlier entry first if it was wrong.',
@@ -76,10 +76,9 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
     if(admin)return admin(op,input);
     const t = await token();
     if (!t) throw Object.assign(Error('session'), { code: 'FORBIDDEN' });
-    const r = await fetch(apiUrl(endpoint), { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ op, input }) });
-    const body = await r.json().catch(() => ({}));
-    if (r.status === 403 && endpoint==='/api/candidate/finance') logout();
-    if (!r.ok || !body.ok) throw Object.assign(Error('rejected'), { code: body.code ?? 'UNAVAILABLE' });
+    const { status, ok, body } = await callCandidateFinance(t, op, input, endpoint);
+    if (status === 403 && endpoint==='/api/candidate/finance') logout();
+    if (!ok) throw Object.assign(Error('rejected'), { code: body.code ?? 'UNAVAILABLE' });
     return body.result;
   }, [token, logout,admin]);
 
