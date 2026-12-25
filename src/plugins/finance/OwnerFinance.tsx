@@ -53,8 +53,8 @@ async function toAttachment(file: File) {
   return { name: file.name.replace(/\.[^.]+$/, '') + (mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.pdf'), mime, base64: btoa(bin) };
 }
 
-export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin }: { admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
-  const [tab, setTab] = useState<'overview' | 'add' | 'history' | 'report'>('overview');
+export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin, initialEntryType }: { initialEntryType?:EntryType; admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
+  const [tab, setTab] = useState<'overview' | 'add' | 'history' | 'report'>(initialEntryType&&!readOnly?'add':'overview');
   const [rows, setRows] = useState<FinanceRow[] | null>(null);
   const [purchases,setPurchases]=useState<PurchaseFinanceRow[]|null>();
   const [commercial,setCommercial]=useState<CommercialFinance|null>();
@@ -62,7 +62,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   const [audit, setAudit] = useState<AuditRow[] | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<Form>(blank);
+  const [form, setForm] = useState<Form>(()=>initialEntryType?{...blank(),entryType:initialEntryType,category:categoryNeedsChoice(initialEntryType)?'RAW_MATERIALS':''}:blank());
   const [file, setFile] = useState<File | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [dupAsk, setDupAsk] = useState(false);
@@ -110,7 +110,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   });
 
   async function save(confirmDuplicate = false) {
-    if (busy || inFlight.current) return;
+    if (readOnly || busy || inFlight.current) return;
     const amountPaise = parseRupees(form.amount);
     if (!Number.isFinite(amountPaise) || amountPaise < 1) { setMessage(say('INVALID_AMOUNT')); return; }
     inFlight.current = true; setBusy(true); setMessage('');
