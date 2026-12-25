@@ -57,7 +57,7 @@ export const MODULE_LABELS: Record<ModuleId, { en: string; ta: string }> = {
 export const UI_COPY: Record<Language, Record<string, string>> = {
   en: {
     brandName: 'Paanagam Cafe',
-    osTitle: 'Paanagam Business OS',
+    osTitle: 'Paanagam POS',
     tagline: 'Kaapiyum Kadhaiyum · Valayapatty, Namakkal',
     online: 'Online · Synced',
     offline: 'Offline Mode · Local Outbox Active',

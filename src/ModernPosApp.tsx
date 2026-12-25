@@ -185,8 +185,8 @@ const HeritageShell: React.FC<{
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl overflow-hidden border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] shadow-sm">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-6 flex flex-col rounded-2xl overflow-hidden border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] shadow-sm">
           <div className="relative h-64 sm:h-72 lg:h-80">
             <img
               src={heroCafe}
@@ -568,7 +568,7 @@ function GoogleOwnerApp({
                 </div>
                 <div className="flex flex-wrap gap-x-2">
                   <dt className="text-[#6B5D57] dark:text-[#B6A9A2]">VITE_API_BASE_URL:</dt>
-                  <dd className="break-all">{CONFIGURED_VITE_API_BASE_URL}</dd>
+                  <dd className="break-words [overflow-wrap:anywhere]">{CONFIGURED_VITE_API_BASE_URL}</dd>
                 </div>
               </dl>
               {info.showApprovedOrigins && (
@@ -934,7 +934,7 @@ function BootErrorScreen({ failure }: { failure: ConnectionFailure }) {
           </div>
           <div className="flex flex-wrap gap-x-2">
             <dt className="text-[#6B5D57] dark:text-[#B6A9A2]">VITE_API_BASE_URL:</dt>
-            <dd className="break-all">{CONFIGURED_VITE_API_BASE_URL}</dd>
+            <dd className="break-words [overflow-wrap:anywhere]">{CONFIGURED_VITE_API_BASE_URL}</dd>
           </div>
           {failure.httpStatus !== undefined && (
             <div className="flex flex-wrap gap-x-2">

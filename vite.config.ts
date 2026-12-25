@@ -39,7 +39,7 @@ export default defineConfig(({mode}) => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Paanagam Business OS',
+          name: 'Paanagam POS',
           short_name: 'Paanagam OS',
           description:
             'Bilingual offline-first POS, ERP, Double-Entry Accounting, FIFO Inventory, and AI Business OS for Paanagam Cafe.',

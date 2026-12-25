@@ -85,7 +85,7 @@ export const PWAInstallButton: React.FC = () => {
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="w-full max-w-sm rounded-xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] p-6 space-y-3">
-              <h3 className="text-base font-semibold">Install Paanagam Business OS</h3>
+              <h3 className="text-base font-semibold">Install Paanagam POS</h3>
               <p className="text-sm text-[#6B5D57] dark:text-[#B6A9A2]">
                 1. Tap Share in Safari. 2. Select Add to Home Screen for offline POS support.
               </p>
