@@ -4,6 +4,8 @@ import {
   callCandidateCashier,
   callCandidateFinance,
   callCandidateOwnerAdmin,
+  fetchRecipeCosting,
+  type RecipeCostingResult,
   type TokenProvider,
 } from './posApiClient';
 import type { Product, PurchaseOrder, UserRole } from '../types/domain';
@@ -156,6 +158,7 @@ export interface LiveBackendState {
   billingMenu: ResourceState<LiveBillingMenu>;
   stock: ResourceState<LiveStockPayload>;
   ownerReview: ResourceState<LiveOwnerReview>;
+  recipeCosting: ResourceState<RecipeCostingResult>;
   staff: ResourceState<LiveStaffMember[]>;
   movements: ResourceState<LiveMovementRow[]>;
   financeRows: ResourceState<FinanceRow[]>;
@@ -226,6 +229,7 @@ export const LiveBackendProvider: React.FC<{
   const [billingMenu, setBillingMenu] = useState<ResourceState<LiveBillingMenu>>(initialResource);
   const [stock, setStock] = useState<ResourceState<LiveStockPayload>>(initialResource);
   const [ownerReview, setOwnerReview] = useState<ResourceState<LiveOwnerReview>>(initialResource);
+  const [recipeCosting, setRecipeCosting] = useState<ResourceState<RecipeCostingResult>>(initialResource);
   const [staff, setStaff] = useState<ResourceState<LiveStaffMember[]>>(initialResource);
   const [movements, setMovements] = useState<ResourceState<LiveMovementRow[]>>(initialResource);
   const [financeRows, setFinanceRows] = useState<ResourceState<FinanceRow[]>>(initialResource);
@@ -257,6 +261,7 @@ export const LiveBackendProvider: React.FC<{
       setBillingMenu(expired);
       setStock(expired);
       setOwnerReview(expired);
+      setRecipeCosting(expired);
       setStaff(expired);
       setMovements(expired);
       setFinanceRows(expired);
@@ -270,6 +275,7 @@ export const LiveBackendProvider: React.FC<{
     setBillingMenu(prev => ({ ...prev, status: 'loading', error: null }));
     setStock(prev => ({ ...prev, status: 'loading', error: null }));
     setOwnerReview(prev => ({ ...prev, status: 'loading', error: null }));
+    setRecipeCosting(prev => ({ ...prev, status: 'loading', error: null }));
     setStaff(prev => ({ ...prev, status: 'loading', error: null }));
     setMovements(prev => ({ ...prev, status: 'loading', error: null }));
     setFinanceRows(prev => ({ ...prev, status: 'loading', error: null }));
@@ -385,6 +391,32 @@ export const LiveBackendProvider: React.FC<{
       }
     };
 
+    const runRecipeCosting = async () => {
+      try {
+        const res = await fetchRecipeCosting(accessToken, undefined, signal);
+        if (signal.aborted) return;
+        if (res.status === 401) {
+          saw401 = true;
+          setRecipeCosting(statusFromHttp(401, 'Session expired.'));
+          return;
+        }
+        if (res.status < 200 || res.status >= 300 || res.body?.ok !== true || !res.body.result || !Array.isArray(res.body.result.items)) {
+          const code = typeof res.body?.code === 'string' ? ` (${res.body.code})` : '';
+          setRecipeCosting(statusFromHttp(res.status, `Recipe costing unavailable (HTTP ${res.status}${code}).`));
+          return;
+        }
+        anySuccess = true;
+        setRecipeCosting({ status: 'ready', data: res.body.result, error: null });
+      } catch (err) {
+        if (signal.aborted) return;
+        setRecipeCosting({
+          status: 'error',
+          data: null,
+          error: err instanceof Error ? err.message : 'Recipe costing request failed.',
+        });
+      }
+    };
+
     await Promise.allSettled([
       runCashierOp<LiveWorkspaceOverview>(
         'workspace',
@@ -429,6 +461,7 @@ export const LiveBackendProvider: React.FC<{
         'Stock movements',
       ),
       runFinanceList(),
+      runRecipeCosting(),
       runReceiptReadiness(),
     ]);
 
@@ -505,6 +538,7 @@ export const LiveBackendProvider: React.FC<{
         billingMenu,
         stock,
         ownerReview,
+        recipeCosting,
         staff,
         movements,
         financeRows,

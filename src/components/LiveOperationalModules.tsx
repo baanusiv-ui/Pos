@@ -691,41 +691,68 @@ export const LiveRecipesBomView: React.FC = () => {
   const [query, setQuery] = useState('');
   if (!live) return null;
   const review = live.ownerReview.data?.review;
-  const recipes = (review as unknown as { recipes?: { id: string; name?: string; productId?: string; costPaise?: number; verified?: boolean; issues?: string[] }[] } | null)?.recipes ?? [];
+  const costingItems = (live.recipeCosting.data?.items ?? []).filter(
+    r => !query.trim() || r.name.toLowerCase().includes(query.toLowerCase()) || r.productId.toLowerCase().includes(query.toLowerCase()) || r.recipeId.toLowerCase().includes(query.toLowerCase()),
+  );
   const masters = review?.masters ?? [];
   const filteredMasters = masters.filter(m => !query.trim() || m.name.toLowerCase().includes(query.toLowerCase()) || m.id.toLowerCase().includes(query.toLowerCase()));
   return (
     <div className="space-y-4">
-      <PageHeader title="Recipes, BOM & Food Costing" subtitle="Authoritative master review from Render/Supabase (suggested price = 3× food cost)" onRefresh={() => void live.refresh()} loading={live.loading} />
+      <PageHeader title="Recipes, BOM & Food Costing" subtitle="Authoritative live server costing (suggested selling price = actual ingredient cost × 3; owner approval required)" onRefresh={() => void live.refresh()} loading={live.loading} />
       <div className="relative max-w-sm">
         <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-3 top-2.5" />
         <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search recipes or ingredients…" className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-3 py-2 text-xs" />
       </div>
-      <ResourceBoundary state={live.ownerReview} title="recipes & BOM review" onRetry={() => void live.refresh()}>
-        {recipes.length > 0 && (
-          <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
-                <tr>
-                  <th className="text-left px-4 py-2.5">Recipe / SKU</th>
-                  <th className="text-right px-4 py-2.5">Food Cost</th>
-                  <th className="text-right px-4 py-2.5">Suggested (3×)</th>
-                  <th className="text-left px-4 py-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
-                {recipes.map(r => (
-                  <tr key={r.id}>
-                    <td className="px-4 py-2.5 font-medium">{r.name || r.productId || r.id}</td>
-                    <td className="px-4 py-2.5 text-right font-mono-tabular">{typeof r.costPaise === 'number' ? formatINR(r.costPaise) : 'Unavailable'}</td>
-                    <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold text-[#6B1D2F] dark:text-[#EAB344]">{typeof r.costPaise === 'number' ? formatINR(r.costPaise * 3) : '—'}</td>
-                    <td className="px-4 py-2.5">{r.verified ? 'Verified' : (r.issues?.join(', ') || 'Needs review')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <ResourceBoundary state={live.recipeCosting} title="authoritative recipe costing" onRetry={() => void live.refresh()}>
+        <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto">
+          <div className="px-4 py-2.5 border-b border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>Live Food Costing &amp; 3× Suggested Pricing ({costingItems.length})</span>
+            <span className="text-[11px] font-normal text-[#6B5D57] dark:text-[#B6A9A2]">
+              Rule: ingredient cost × 3 · Owner approves final price (existing prices preserved)
+            </span>
           </div>
-        )}
+          <table className="w-full text-xs">
+            <thead className="bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
+              <tr>
+                <th className="text-left px-4 py-2.5">Recipe / Product</th>
+                <th className="text-right px-4 py-2.5">Current Price</th>
+                <th className="text-right px-4 py-2.5">Ingredient Cost</th>
+                <th className="text-right px-4 py-2.5">Suggested (3×)</th>
+                <th className="text-left px-4 py-2.5">Approval Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
+              {costingItems.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-[#6B5D57] dark:text-[#B6A9A2]">
+                    No approved recipes returned by the live backend for this filter.
+                  </td>
+                </tr>
+              ) : (
+                costingItems.map(r => (
+                  <tr key={r.recipeId}>
+                    <td className="px-4 py-2.5 font-medium">{r.name}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                      {r.currentSellingPricePaise > 0 ? formatINR(r.currentSellingPricePaise) : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                      {r.isFullyCosted ? formatINR(r.ingredientCostPerServingPaise) : 'Incomplete'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold text-[#6B1D2F] dark:text-[#EAB344]">
+                      {r.suggestedSellingPricePaise !== null ? formatINR(r.suggestedSellingPricePaise) : 'Incomplete costing'}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {r.suggestedSellingPriceRequiresOwnerApproval ? 'Owner approval required' : '—'}
+                      {!r.isFullyCosted && r.validationIssues.length > 0 ? ` (${r.validationIssues.join(', ')})` : ''}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </ResourceBoundary>
+      <ResourceBoundary state={live.ownerReview} title="recipes & BOM review" onRetry={() => void live.refresh()}>
         <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto max-h-[50vh]">
           <div className="px-4 py-2.5 border-b border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold flex items-center gap-2">
             <ClipboardCheck className="w-4 h-4 text-[#D99B26]" />

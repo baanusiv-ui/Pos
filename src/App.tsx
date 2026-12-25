@@ -276,12 +276,6 @@ function renderActiveModule(activeModule: ModuleId, role?: UserRole, salesFocus?
       return <BankReconciliationModule />;
     case 'customers_loyalty':
       return <CustomersMarketingGAModule mode="customers_loyalty" />;
-    case 'marketing_intelligence':
-      return <CustomersMarketingGAModule mode="marketing_intelligence" />;
-    case 'google_analytics':
-      return <CustomersMarketingGAModule mode="google_analytics" />;
-    case 'ai_advisor':
-      return <AIAdvisorModule />;
     case 'employees_attendance':
       return <EmployeesAttendanceModule />;
     case 'reports':

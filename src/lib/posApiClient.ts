@@ -112,6 +112,36 @@ export type CashierOp =
   | 'trialApprove'
   | 'pendingPayment';
 
+export type RecipeCostingInput = {
+  productId?: string;
+  recipeId?: string;
+};
+
+export type RecipeCostingItem = {
+  recipeId: string;
+  productId: string;
+  name: string;
+  targetType: 'FINISHED_PRODUCT' | 'SEMI_FINISHED';
+  currentSellingPricePaise: number;
+  ingredientCostPerServingPaise: number;
+  totalProductionCostPerServingPaise: number;
+  foodCostPercent: number;
+  isFullyCosted: boolean;
+  uncostedIngredientIds: string[];
+  validationIssues: string[];
+  suggestedSellingPricePaise: number | null;
+  suggestedSellingPriceMultiplier: 3;
+  suggestedSellingPriceRequiresOwnerApproval: true;
+};
+
+export type RecipeCostingResult = {
+  status: 'review_only';
+  outletId: string;
+  pricingRule: 'INGREDIENT_COST_X3_OWNER_APPROVAL_REQUIRED';
+  asOfDate: string;
+  items: RecipeCostingItem[];
+};
+
 export type OwnerAdminOp =
   | 'session'
   | 'staff'
@@ -134,6 +164,7 @@ export type OwnerAdminOp =
   | 'premixProductionAcceptance'
   | 'sheetPull'
   | 'recipeDraftSnapshot'
+  | 'recipeCosting'
   | 'receiptReadiness'
   | 'sendDemoReceipt'
   | 'purchaseAmendmentPreview'
@@ -286,6 +317,27 @@ export async function previewPurchaseAmendment(
     );
   }
   return callCandidateOwnerAdmin<PurchaseAmendmentPreviewResult>(token, 'purchaseAmendmentPreview', input, signal);
+}
+
+export function isValidRecipeCostingInput(input: unknown): input is RecipeCostingInput | null | undefined {
+  if (input == null) return true;
+  if (typeof input !== 'object' || Array.isArray(input)) return false;
+  const v = input as Record<string, unknown>;
+  if (Object.keys(v).some(k => k !== 'productId' && k !== 'recipeId')) return false;
+  if (v.productId !== undefined && (typeof v.productId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(v.productId))) return false;
+  if (v.recipeId !== undefined && (typeof v.recipeId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(v.recipeId))) return false;
+  return true;
+}
+
+export async function fetchRecipeCosting(
+  token: string,
+  input?: RecipeCostingInput,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: ApiEnvelope<RecipeCostingResult> }> {
+  if (!isValidRecipeCostingInput(input)) {
+    throw new PosApiError('Invalid recipeCosting filter.', 400, 'INVALID_RECIPE_COSTING_FILTER');
+  }
+  return callCandidateOwnerAdmin<RecipeCostingResult>(token, 'recipeCosting', input ?? null, signal);
 }
 
 export async function savePurchaseAmendment(

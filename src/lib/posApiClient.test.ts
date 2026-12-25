@@ -2,6 +2,8 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   isValidPurchaseAmendmentRequest,
   isValidPurchaseAmendmentSave,
+  isValidRecipeCostingInput,
+  fetchRecipeCosting,
   previewPurchaseAmendment,
   savePurchaseAmendment,
   posFetch,
@@ -148,5 +150,70 @@ describe('posApiClient PR #129 contract', () => {
       url: '',
       error: null,
     });
+  });
+
+  it('validates and fetches authoritative recipeCosting (x3 rule, owner approval required)', async () => {
+    expect(isValidRecipeCostingInput(undefined)).toBe(true);
+    expect(isValidRecipeCostingInput(null)).toBe(true);
+    expect(isValidRecipeCostingInput({ productId: 'hot_ginger' })).toBe(true);
+    expect(isValidRecipeCostingInput({ recipeId: 'rec_filter_coffee' })).toBe(true);
+    expect(isValidRecipeCostingInput({ productId: '../bad' })).toBe(false);
+    expect(isValidRecipeCostingInput({ pricePaise: 1700 })).toBe(false);
+
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({
+      ok: true,
+      result: {
+        status: 'review_only',
+        outletId: 'branch_valayapatty',
+        pricingRule: 'INGREDIENT_COST_X3_OWNER_APPROVAL_REQUIRED',
+        asOfDate: '2026-12-25',
+        items: [
+          {
+            recipeId: 'rec_ginger_tea',
+            productId: 'hot_ginger',
+            name: 'Ginger Tea',
+            targetType: 'FINISHED_PRODUCT',
+            currentSellingPricePaise: 1700,
+            ingredientCostPerServingPaise: 500,
+            totalProductionCostPerServingPaise: 700,
+            foodCostPercent: 29.4,
+            isFullyCosted: true,
+            uncostedIngredientIds: [],
+            validationIssues: [],
+            suggestedSellingPricePaise: 1500,
+            suggestedSellingPriceMultiplier: 3,
+            suggestedSellingPriceRequiresOwnerApproval: true,
+          },
+          {
+            recipeId: 'rec_filter_coffee',
+            productId: 'hot_filter_coffee',
+            name: 'Filter Coffee',
+            targetType: 'FINISHED_PRODUCT',
+            currentSellingPricePaise: 2000,
+            ingredientCostPerServingPaise: 600,
+            totalProductionCostPerServingPaise: 850,
+            foodCostPercent: 30.0,
+            isFullyCosted: true,
+            uncostedIngredientIds: [],
+            validationIssues: [],
+            suggestedSellingPricePaise: 1800,
+            suggestedSellingPriceMultiplier: 3,
+            suggestedSellingPriceRequiresOwnerApproval: true,
+          },
+        ],
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await fetchRecipeCosting('tok');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url).endsWith('/api/candidate/owner-admin')).toBe(true);
+    expect(JSON.parse(String(init?.body ?? '{}'))).toEqual({ op: 'recipeCosting', input: null });
+    expect(res.body.result?.items[0].currentSellingPricePaise).toBe(1700);
+    expect(res.body.result?.items[0].suggestedSellingPricePaise).toBe(1500);
+    expect(res.body.result?.items[0].suggestedSellingPriceRequiresOwnerApproval).toBe(true);
+    expect(res.body.result?.items[1].currentSellingPricePaise).toBe(2000);
+    expect(res.body.result?.items[1].suggestedSellingPricePaise).toBe(1800);
   });
 });
