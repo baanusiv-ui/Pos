@@ -885,7 +885,11 @@ export async function syncRemoteSopRecipes(options?: {
       }),
     });
     if (!resp.ok) {
-      throw new Error(`Intelligence Hub returned HTTP ${resp.status}`);
+      throw new Error(
+        resp.status === 404
+          ? 'Legacy Intelligence Hub SOP endpoint unavailable (HTTP 404). Use authoritative POS recipes and BOM.'
+          : `Intelligence Hub returned HTTP ${resp.status}`,
+      );
     }
     const data = (await resp.json()) as { recipes?: Record<string, unknown>[] };
     const rawList = Array.isArray(data.recipes) ? data.recipes : [];

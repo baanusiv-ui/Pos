@@ -24,7 +24,7 @@ export class ErrorBoundary extends React.Component<
         <div className="min-h-screen flex items-center justify-center bg-[#FAF6F0] dark:bg-[#141010] p-6">
           <div className="max-w-lg w-full bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] rounded-xl p-6 space-y-4">
             <h2 className="text-xl font-semibold text-[#6B1D2F] dark:text-[#EAB344]">
-              Paanagam Business OS — Safe Recovery
+              Paanagam POS — Safe Recovery
             </h2>
             <p className="text-sm text-[#6B5D57] dark:text-[#B6A9A2] break-words">
               {this.state.message}

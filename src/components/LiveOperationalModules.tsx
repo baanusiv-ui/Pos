@@ -588,7 +588,11 @@ export const LiveMenuView: React.FC = () => {
   if (!live) return null;
   const products = live.billingMenu.data?.products ?? [];
   const costingByProduct = new Map((live.recipeCosting.data?.items ?? []).map(i => [i.productId, i]));
-  const costingByRecipe = new Map((live.recipeCosting.data?.items ?? []).map(i => [i.recipeId, i]));
+  const costingByRecipe = new Map(
+    (live.recipeCosting.data?.items ?? [])
+      .filter((i): i is typeof i & { recipeId: string } => typeof i.recipeId === 'string' && i.recipeId.length > 0)
+      .map(i => [i.recipeId, i]),
+  );
   const filtered = products.filter(p =>
     !query.trim() ||
     p.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -771,7 +775,7 @@ export const LiveFifoView: React.FC = () => {
                 <tr><td colSpan={5} className="px-4 py-6 text-center text-[#6B5D57]">No eligible FIFO lots found.</td></tr>
               ) : (
                 lots.map(l => (
-                  <tr key={l.code}>
+                  <tr key={`${l.ingredient}:${l.code}:${l.date}`}>
                     <td className="px-4 py-2.5 font-mono-tabular font-semibold">{l.code}</td>
                     <td className="px-4 py-2.5">{nameOf(l.ingredient)}</td>
                     <td className="px-4 py-2.5 font-mono-tabular">{fmtTime(l.date)}</td>
@@ -797,7 +801,8 @@ export const LiveRecipesBomView: React.FC = () => {
     r => !query.trim() || r.name.toLowerCase().includes(query.toLowerCase()) || r.productId.toLowerCase().includes(query.toLowerCase()) || (r.recipeId ?? '').toLowerCase().includes(query.toLowerCase()),
   );
   const masters = review?.masters ?? [];
-  const filteredMasters = masters.filter(m => !query.trim() || m.name.toLowerCase().includes(query.toLowerCase()) || m.id.toLowerCase().includes(query.toLowerCase()));
+  const stockUnitById = new Map((live.stock.data?.stock ?? []).map(s => [s.id, s.unit]));
+  const filteredMasters = masters.filter(m => !query.trim() || (m.name || '').toLowerCase().includes(query.toLowerCase()) || (m.id || '').toLowerCase().includes(query.toLowerCase()));
   return (
     <div className="space-y-4">
       <PageHeader title="Recipes, BOM & Food Costing" subtitle="Authoritative live server costing (suggested selling price = actual ingredient cost × 3; owner approval required)" onRefresh={() => void live.refresh()} loading={live.loading} />
@@ -864,18 +869,23 @@ export const LiveRecipesBomView: React.FC = () => {
             <thead className="sticky top-0 bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
               <tr>
                 <th className="text-left px-4 py-2">Ingredient</th>
+                <th className="text-left px-4 py-2">ID</th>
                 <th className="text-left px-4 py-2">Unit</th>
                 <th className="text-left px-4 py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
-              {filteredMasters.map(m => (
-                <tr key={m.id}>
-                  <td className="px-4 py-2 font-medium">{m.name}</td>
-                  <td className="px-4 py-2 font-mono-tabular">{m.id}</td>
-                  <td className="px-4 py-2">{m.issues.length ? m.issues.join('; ') : 'Valid'}</td>
-                </tr>
-              ))}
+              {filteredMasters.map(m => {
+                const unit = stockUnitById.get(m.id);
+                return (
+                  <tr key={m.id}>
+                    <td className="px-4 py-2 font-medium">{m.name}</td>
+                    <td className="px-4 py-2 font-mono-tabular text-[#6B5D57]">{m.id}</td>
+                    <td className="px-4 py-2 font-mono-tabular">{unit ? unit : 'Unavailable'}</td>
+                    <td className="px-4 py-2">{m.issues.length ? m.issues.join('; ') : 'Valid'}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
