@@ -723,19 +723,50 @@ async function fetchAuthoritativeCatalogue(signal?: AbortSignal): Promise<Produc
   return validateProductCatalogue(body.products.map((p: Product) => ({id:p?.id, data:p})));
 }
 
-export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
+export interface ExternalSession {
+  uid: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  branchId: string;
+  previewReadOnly?: boolean;
+  onLogout?: () => void | Promise<void>;
+}
+
+export const BusinessOSProvider: React.FC<{
+  children: React.ReactNode;
+  externalSession?: ExternalSession;
+}> = ({
   children,
+  externalSession,
 }) => {
   const [language, setLanguage] = useState<Language>('en');
   const [darkMode, setDarkMode] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [firestoreStatus, setFirestoreStatus] = useState('Checking Firestore...');
+  const [firestoreStatus, setFirestoreStatus] = useState(
+    externalSession ? 'Connected to Paanagam backend' : 'Checking Firestore...'
+  );
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
+  const [sessionUser, setSessionUser] = useState<SessionUser | null>(() =>
+    externalSession
+      ? {
+          uid: externalSession.uid,
+          name: externalSession.name,
+          email: externalSession.email,
+          role: externalSession.role,
+          branchId: externalSession.branchId || 'branch_valayapatty',
+          isFirebaseUser: false,
+          geofenceVerified: true,
+          storeQrVerified: true,
+        }
+      : null
+  );
   const [activeModule, setActiveModuleState] = useState<ModuleId>('executive_dashboard');
-  const [selectedBranchId, setSelectedBranchId] = useState<string>('branch_valayapatty');
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(
+    externalSession?.branchId || 'branch_valayapatty'
+  );
 
   // Datasets
   const PROD_INV_STORAGE_KEY = 'paanagam_prod_inventory_state_v1';
@@ -1359,6 +1390,29 @@ export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   useEffect(() => {
+    if (externalSession) {
+      setSelectedBranchId(externalSession.branchId || 'branch_valayapatty');
+      setSessionUser({
+        uid: externalSession.uid,
+        name: externalSession.name,
+        email: externalSession.email,
+        role: externalSession.role,
+        branchId: externalSession.branchId || 'branch_valayapatty',
+        isFirebaseUser: false,
+        geofenceVerified: true,
+        storeQrVerified: true,
+      });
+      setFirestoreStatus(
+        externalSession.previewReadOnly
+          ? 'Connected (read-only preview)'
+          : 'Connected to Paanagam backend'
+      );
+      if (!sharedRehearsal) {
+        loadEncryptedOutbox().then((items) => setOfflineOutbox(items));
+      }
+      return;
+    }
+
     if(!sharedRehearsal){
       testFirestoreConnection().then((res) => setFirestoreStatus(res.message));
       loadEncryptedOutbox().then((items) => setOfflineOutbox(items));
@@ -1392,10 +1446,18 @@ export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     });
     return () => { mounted = false; unsub(); };
-  }, []);
+  }, [
+    externalSession?.uid,
+    externalSession?.name,
+    externalSession?.email,
+    externalSession?.role,
+    externalSession?.branchId,
+    externalSession?.previewReadOnly,
+  ]);
 
   // Synchronize in-memory scoped Bearer token for authenticated API calls (never stored in cookies/localStorage)
   useEffect(() => {
+    if (externalSession) return;
     if (firebaseUser && sessionUser?.isFirebaseUser) {
       let active = true;
       let refreshing = false;
@@ -1438,7 +1500,7 @@ export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       active = false;
     };
-  }, [firebaseUser, sessionUser]);
+  }, [firebaseUser, sessionUser, externalSession]);
 
   // Production never populates the billing catalogue from demo seeds or local SOP imports.
   useEffect(() => {
@@ -1647,6 +1709,11 @@ export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const logout = async () => {
     clearApiSessionToken();
+    if (externalSession?.onLogout) {
+      await externalSession.onLogout();
+      setSessionUser(null);
+      return;
+    }
     if (firebaseUser) {
       await signOut(auth);
     }

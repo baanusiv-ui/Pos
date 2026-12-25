@@ -1,0 +1,685 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import {
+  AlertTriangle,
+  Banknote,
+  CreditCard,
+  Delete,
+  Grid,
+  Lock,
+  Minus,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
+import { useLiveBackend } from '../lib/liveBackendContext';
+import { useBusinessOS } from '../store/BusinessOSContext';
+import { formatINR } from '../utils/formatters';
+import {
+  createNumpadState,
+  handleNumpadKey,
+  type NumpadState,
+} from '../plugins/express-cashier/numpadEngine';
+import type { Product } from '../types/domain';
+
+const GRID_SLOTS = 24; // 4 rows x 6 columns landscape 1024x768
+
+interface LiveCartLine {
+  product: Product;
+  qty: number;
+  unitPricePaise: number;
+  code: string;
+}
+
+interface LocalHeldPreview {
+  id: string;
+  label: string;
+  createdAt: string;
+  lines: LiveCartLine[];
+}
+
+function getSlotProducts(products: Product[], slotOrder?: string[]): (Product | null)[] {
+  const byId = new Map(products.map(p => [p.id, p]));
+  const ordered: Product[] = [];
+  if (Array.isArray(slotOrder)) {
+    for (const id of slotOrder) {
+      const found = byId.get(id);
+      if (found && !ordered.some(o => o.id === found.id)) {
+        ordered.push(found);
+      }
+    }
+  }
+  for (const p of products) {
+    if (!ordered.some(o => o.id === p.id)) {
+      ordered.push(p);
+    }
+  }
+  const slots: (Product | null)[] = ordered.slice(0, GRID_SLOTS);
+  while (slots.length < GRID_SLOTS) slots.push(null);
+  return slots;
+}
+
+export const LiveCashierView: React.FC = () => {
+  const live = useLiveBackend();
+  const { language } = useBusinessOS();
+  const ta = language === 'ta';
+
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'CASH' | 'CARD' | 'SPLIT'>('CASH');
+  const [lines, setLines] = useState<LiveCartLine[]>([]);
+  const [heldBills, setHeldBills] = useState<LocalHeldPreview[]>([]);
+  const [showHeld, setShowHeld] = useState(false);
+  const [showKeypad, setShowKeypad] = useState(true);
+  const [numpad, setNumpad] = useState<NumpadState>(() => createNumpadState());
+  const [feedback, setFeedback] = useState<string>('');
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const canMutate = live?.canMutate === true;
+  const readOnly = !canMutate;
+  const products = live?.billingMenu.data?.products ?? [];
+  const menuDisplay = live?.billingMenu.data?.display;
+  const activeShift = live?.workspace.data?.active;
+  const isShiftOpen = Boolean(activeShift?.id);
+
+  const productWithCodes = useMemo(() => {
+    const slotOrder = (menuDisplay as unknown as { order?: string[] } | undefined)?.order;
+    const rawSlots = getSlotProducts(products, slotOrder);
+    return rawSlots.map((product, index) => ({
+      slot: index + 1,
+      code: String(index + 1).padStart(2, '0'),
+      product,
+    }));
+  }, [products, menuDisplay]);
+
+  const categories = useMemo(() => {
+    const cats = new Set<string>();
+    for (const p of products) {
+      if (p.category) cats.add(p.category);
+    }
+    return ['ALL', ...Array.from(cats)];
+  }, [products]);
+
+  const visibleSlots = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q && selectedCategory === 'ALL') return productWithCodes;
+    return productWithCodes.filter(({ product, code }) => {
+      if (!product) return false;
+      const catOk = selectedCategory === 'ALL' || product.category === selectedCategory;
+      const qOk =
+        !q ||
+        product.name.toLowerCase().includes(q) ||
+        (product.sku || '').toLowerCase().includes(q) ||
+        code.includes(q);
+      return catOk && qOk;
+    });
+  }, [productWithCodes, search, selectedCategory]);
+
+  const addProduct = useCallback((product: Product, code: string, qtyDelta = 1) => {
+    setFeedback('');
+    setSelectedLineId(product.id);
+    setLines(prev => {
+      const idx = prev.findIndex(l => l.product.id === product.id);
+      if (idx >= 0) {
+        return prev.map((l, i) =>
+          i === idx ? { ...l, qty: Math.max(1, l.qty + qtyDelta) } : l,
+        );
+      }
+      return [
+        ...prev,
+        {
+          product,
+          qty: Math.max(1, qtyDelta),
+          unitPricePaise: product.pricePaise,
+          code,
+        },
+      ];
+    });
+  }, []);
+
+  const updateLineQty = useCallback((productId: string, delta: number) => {
+    setLines(prev =>
+      prev
+        .map(l => (l.product.id === productId ? { ...l, qty: l.qty + delta } : l))
+        .filter(l => l.qty > 0),
+    );
+  }, []);
+
+  const setLineQtyExact = useCallback((productId: string, qty: number) => {
+    setLines(prev =>
+      prev.map(l => (l.product.id === productId ? { ...l, qty } : l)),
+    );
+  }, []);
+
+  const totalPaise = useMemo(
+    () => lines.reduce((sum, l) => sum + l.unitPricePaise * l.qty, 0),
+    [lines],
+  );
+  const totalItems = useMemo(() => lines.reduce((sum, l) => sum + l.qty, 0), [lines]);
+
+  const handleHoldCart = useCallback(() => {
+    if (lines.length === 0) return;
+    if (readOnly) {
+      setFeedback(
+        ta
+          ? 'வாசிப்பு-மட்டும் முன்னோட்டம்: பில்லை நிறுத்தி வைக்க முடியாது.'
+          : 'Owner preview · Read only · No billing: server hold is disabled.',
+      );
+      return;
+    }
+    const id = `held_${Date.now()}`;
+    setHeldBills(prev => [
+      { id, label: `${orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'} · ${totalItems} item(s)`, createdAt: new Date().toISOString(), lines },
+      ...prev,
+    ]);
+    setLines([]);
+    setSelectedLineId(null);
+    setFeedback(ta ? 'பில் நிறுத்தி வைக்கப்பட்டது.' : 'Bill held.');
+  }, [lines, readOnly, ta, orderType, totalItems]);
+
+  const handleRetrieveBill = useCallback((held: LocalHeldPreview) => {
+    if (lines.length > 0) {
+      setFeedback(ta ? 'தற்போதைய பில்லை காலி செய்யவும்.' : 'Clear or hold current cart before retrieving.');
+      return;
+    }
+    setLines(held.lines);
+    setHeldBills(prev => prev.filter(h => h.id !== held.id));
+    setShowHeld(false);
+    setFeedback(ta ? 'நிறுத்தி வைத்த பில் மீட்கப்பட்டது.' : 'Held bill retrieved.');
+  }, [lines.length, ta]);
+
+  const handleKeyAction = useCallback(
+    (key: string, code?: string) => {
+      if (key === 'Backspace') {
+        setNumpad(prev => ({ ...prev, buffer: prev.buffer.slice(0, -1) }));
+        return;
+      }
+      const { state: next, action } = handleNumpadKey(numpad, key, code);
+      setNumpad(next);
+
+      if (action.type === 'PRODUCT_CODE') {
+        const match = productWithCodes.find(
+          s => s.product && (s.code === action.code.padStart(2, '0') || String(s.slot) === action.code),
+        );
+        if (match?.product) {
+          addProduct(match.product, match.code);
+          setFeedback(`${match.product.name} added`);
+        } else {
+          setFeedback(`No product in slot #${action.code}`);
+        }
+      } else if (action.type === 'ADD_ITEM') {
+        if (selectedLineId) updateLineQty(selectedLineId, 1);
+      } else if (action.type === 'REMOVE_ITEM') {
+        if (selectedLineId) updateLineQty(selectedLineId, -1);
+      } else if (action.type === 'SET_QTY') {
+        if (selectedLineId) {
+          setLineQtyExact(selectedLineId, action.qty);
+          setFeedback(`Quantity set to ${action.qty}`);
+        }
+      } else if (action.type === 'HOLD') {
+        handleHoldCart();
+      } else if (action.type === 'RETRIEVE') {
+        setShowHeld(v => !v);
+      } else if (action.type === 'PAY_CASH') {
+        setPaymentMode('CASH');
+      } else if (action.type === 'PAY_UPI') {
+        setPaymentMode('UPI');
+      } else if (action.type === 'PAY_SPLIT') {
+        setPaymentMode('SPLIT');
+      } else if (action.type === 'INVALID_CODE') {
+        setFeedback(`Invalid entry: ${action.code}`);
+      }
+    },
+    [numpad, productWithCodes, addProduct, selectedLineId, updateLineQty, setLineQtyExact, handleHoldCart],
+  );
+
+  // Physical keyboard / numpad binding (ignored when typing inside inputs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const handled =
+        /^[0-9+\-*/.]$/.test(e.key) ||
+        ['Enter', 'Escape', 'Backspace'].includes(e.key) ||
+        e.code.startsWith('Numpad');
+      if (!handled) return;
+      e.preventDefault();
+      handleKeyAction(e.key, e.code);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleKeyAction]);
+
+  if (!live) return null;
+
+  if (live.billingMenu.status === 'loading' && products.length === 0) {
+    return (
+      <div className="p-8 rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] text-center space-y-2">
+        <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[#6B1D2F] dark:text-[#EAB344]" />
+        <p className="text-sm font-medium">{ta ? 'பில்லிங் மெனு ஏற்றப்படுகிறது…' : 'Loading authoritative billing menu…'}</p>
+      </div>
+    );
+  }
+
+  if (live.billingMenu.status === 'error' || live.billingMenu.status === 'forbidden' || live.billingMenu.status === 'expired') {
+    return (
+      <div role="alert" className="p-6 rounded-2xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 space-y-3">
+        <div className="flex items-center gap-2 text-red-800 dark:text-red-300 font-semibold text-sm">
+          <AlertTriangle className="w-4 h-4" />
+          <span>{live.billingMenu.error || 'Billing menu unavailable'}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void live.refresh()}
+          className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white text-xs font-semibold"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Compact Shift & Policy Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#6B1D2F] dark:text-[#EAB344]">
+            <Grid className="w-4 h-4" />
+            {ta ? '4×6 காஷியர்' : '4×6 Cashier'}
+          </span>
+          <span className={`inline-flex items-center gap-1.5 font-medium ${isShiftOpen ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-amber-700 dark:text-amber-300'}`}>
+            {isShiftOpen ? (
+              <>Active register: {activeShift?.name || activeShift?.id}</>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                {ta ? 'திறந்த ஷிஃப்ட் இல்லை' : 'No open shift (auto-open disabled)'}
+              </>
+            )}
+          </span>
+          <span className="text-[#6B5D57] dark:text-[#B6A9A2] font-mono-tabular">
+            {products.length} SKUs
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowHeld(v => !v)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] font-medium inline-flex items-center gap-1 hover:border-[#6B1D2F]"
+          >
+            <PlayCircle className="w-3.5 h-3.5" />
+            {ta ? 'நிறுத்திய பில்கள்' : 'Held'} ({live.workspace.data?.held ?? heldBills.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowKeypad(v => !v)}
+            className={`px-2.5 py-1.5 rounded-lg border font-medium ${
+              showKeypad
+                ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]'
+                : 'border-[#E6DDD0] dark:border-[#2E2422]'
+            }`}
+          >
+            {ta ? 'எண் விசைப்பலகை' : 'Keypad'}
+          </button>
+        </div>
+      </div>
+
+      {readOnly && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#D99B26]/50 bg-[#D99B26]/15 px-3.5 py-2 text-xs font-medium text-[#231917] dark:text-[#F7F1E8] flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>Owner preview · Read only · No billing</span>
+          <span className="text-[11px] opacity-80">
+            {ta ? 'பட்டியல் மற்றும் கணக்கீட்டைப் பார்க்கலாம்; பில் சேமிப்பு முடக்கப்பட்டுள்ளது.' : 'Cart simulation and keypad browsing allowed; shift opening, hold and checkout posting are disabled.'}
+          </span>
+        </div>
+      )}
+
+      {/* Main 1024x768 Landscape 4:3 Cashier Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+        {/* Left: Search + Categories + Configurable 4x6 (24-slot) Product Grid */}
+        <div className="lg:col-span-7 xl:col-span-8 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-2.5 top-2.5" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder={ta ? 'மெனு பொருள் அல்லது எண் தேடு…' : 'Search product, SKU, or slot #…'}
+                aria-label="Search billing menu"
+                className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-2.5 py-2 text-xs"
+              />
+            </div>
+            <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+              {categories.map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap border ${
+                    selectedCategory === cat
+                      ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]'
+                      : 'bg-white dark:bg-[#1D1716] border-[#E6DDD0] dark:border-[#2E2422]'
+                  }`}
+                >
+                  {cat === 'ALL' ? (ta ? 'அனைத்தும்' : 'All') : cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            data-testid="cashier-4x6-grid"
+            className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2"
+          >
+            {visibleSlots.map(({ slot, code, product }) =>
+              product ? (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => addProduct(product, code)}
+                  className="min-h-[86px] rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-2.5 text-left flex flex-col justify-between hover:border-[#6B1D2F] dark:hover:border-[#EAB344] active:scale-[0.98] transition shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="font-mono-tabular text-[10px] font-bold text-[#6B5D57] dark:text-[#B6A9A2]">
+                      #{code}
+                    </span>
+                    {product.sku && (
+                      <span className="font-mono-tabular text-[9px] text-[#6B5D57]/70 truncate max-w-[54px]">
+                        {product.sku}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-semibold leading-tight line-clamp-2 text-[#231917] dark:text-[#F7F1E8] my-1">
+                    {product.name}
+                  </p>
+                  <p className="font-mono-tabular text-sm font-bold text-[#6B1D2F] dark:text-[#EAB344]">
+                    {formatINR(product.pricePaise)}
+                  </p>
+                </button>
+              ) : (
+                <div
+                  key={`empty_${slot}`}
+                  aria-hidden="true"
+                  className="min-h-[86px] rounded-xl border border-dashed border-[#E6DDD0]/80 dark:border-[#2E2422] bg-[#FAF6F0]/50 dark:bg-[#141010]/40 p-2 flex items-start"
+                >
+                  <span className="font-mono-tabular text-[10px] text-[#6B5D57]/40">#{code}</span>
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+
+        {/* Right: Checkout Cart + Smooth Animations + Numpad + Visible Payment Footer */}
+        <div className="lg:col-span-5 xl:col-span-4 rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E6DDD0] dark:border-[#2E2422] pb-2">
+            <div className="flex items-center gap-1.5">
+              <ShoppingBag className="w-4 h-4 text-[#6B1D2F] dark:text-[#EAB344]" />
+              <h2 className="font-display text-base font-bold">
+                {ta ? 'பில்' : 'Current Bill'}
+              </h2>
+              <span className="font-mono-tabular text-xs text-[#6B5D57] dark:text-[#B6A9A2]">
+                ({totalItems})
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              {(['DINE_IN', 'TAKEAWAY'] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setOrderType(t)}
+                  className={`px-2 py-1 rounded text-[11px] font-medium ${
+                    orderType === t
+                      ? 'bg-[#1E4D3B] text-white'
+                      : 'bg-[#FAF6F0] dark:bg-[#261E1D]'
+                  }`}
+                >
+                  {t === 'DINE_IN' ? 'Dine In' : 'Takeaway'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {showHeld && (
+            <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] p-2.5 space-y-1.5 text-xs">
+              <p className="font-semibold">{ta ? 'நிறுத்தி வைத்த பில்கள்' : 'Held bills'}</p>
+              {heldBills.length === 0 ? (
+                <p className="text-[#6B5D57] dark:text-[#B6A9A2]">
+                  {(live.workspace.data?.held ?? 0) > 0
+                    ? `${live.workspace.data?.held} server-held bill(s) exist on active register.`
+                    : 'No held bills.'}
+                </p>
+              ) : (
+                heldBills.map(h => (
+                  <div key={h.id} className="flex items-center justify-between gap-2 bg-white dark:bg-[#1D1716] px-2 py-1.5 rounded-lg">
+                    <span className="truncate">{h.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRetrieveBill(h)}
+                      className="text-[#1E4D3B] dark:text-[#6EE7B7] font-semibold"
+                    >
+                      Retrieve
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Animated Checkout Cart Lines */}
+          <MotionConfig reducedMotion="user">
+            <div className="relative divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] max-h-52 min-h-[120px] overflow-y-auto overflow-x-hidden">
+              <AnimatePresence initial={false} mode="popLayout">
+                {lines.length === 0 ? (
+                  <motion.p
+                    key="live-cart-empty"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="py-8 text-center text-xs text-[#6B5D57] dark:text-[#B6A9A2]"
+                  >
+                    {ta
+                      ? 'மெனு பொருட்களைத் தட்டவும் அல்லது எண் விசைப்பலகையில் குறியீட்டை உள்ளிடவும்.'
+                      : 'Tap a slot or enter a slot # on the keypad to add items.'}
+                  </motion.p>
+                ) : (
+                  lines.map(line => (
+                    <motion.div
+                      key={line.product.id}
+                      layout="position"
+                      initial={{ opacity: 0, x: 16, scale: 0.98 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      exit={{
+                        opacity: 0,
+                        x: -18,
+                        scale: 0.96,
+                        transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                      }}
+                      transition={{
+                        duration: 0.22,
+                        ease: [0.22, 1, 0.36, 1],
+                        layout: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+                      }}
+                      onClick={() => setSelectedLineId(line.product.id)}
+                      className={`w-full py-2 px-1 flex items-center justify-between gap-2 bg-white dark:bg-[#1D1716] cursor-pointer rounded ${
+                        selectedLineId === line.product.id ? 'bg-[#FAF6F0] dark:bg-[#261E1D]' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate">{line.product.name}</p>
+                        <p className="font-mono-tabular text-[11px] text-[#6B5D57] dark:text-[#B6A9A2]">
+                          #{line.code} · {formatINR(line.unitPricePaise)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            updateLineQty(line.product.id, -1);
+                          }}
+                          aria-label={`Decrease quantity for ${line.product.name}`}
+                          className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <motion.span
+                          key={line.qty}
+                          initial={{ scale: 1.25, opacity: 0.7 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ duration: 0.16 }}
+                          className="w-6 text-center font-mono-tabular text-xs font-bold inline-block"
+                        >
+                          {line.qty}
+                        </motion.span>
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            updateLineQty(line.product.id, 1);
+                          }}
+                          aria-label={`Increase quantity for ${line.product.name}`}
+                          className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <span className="w-16 text-right font-mono-tabular text-xs font-bold">
+                          {formatINR(line.unitPricePaise * line.qty)}
+                        </span>
+                      </div>
+                    </motion.div>
+                  ))
+                )}
+              </AnimatePresence>
+            </div>
+          </MotionConfig>
+
+          {/* Compact On-Screen Numeric Keypad */}
+          {showKeypad && (
+            <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] p-2 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] px-1">
+                <span className="font-semibold text-[#6B5D57] dark:text-[#B6A9A2]">
+                  {numpad.mode === 'QTY' ? 'Enter Qty' : 'Slot #'}
+                </span>
+                <span className="font-mono-tabular font-bold text-[#6B1D2F] dark:text-[#EAB344]">
+                  {numpad.buffer || '—'}
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {['7', '8', '9', '+', '4', '5', '6', '-', '1', '2', '3', '*', '0', 'Backspace', 'Escape', 'Enter'].map(k => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => handleKeyAction(k)}
+                    aria-label={k === 'Backspace' ? 'Backspace' : k === 'Escape' ? 'Clear keypad' : k === 'Enter' ? 'Confirm keypad' : `Keypad ${k}`}
+                    className={`h-9 rounded-lg text-xs font-mono-tabular font-bold border transition active:scale-95 flex items-center justify-center ${
+                      k === 'Enter'
+                        ? 'bg-[#1E4D3B] text-white border-[#1E4D3B]'
+                        : k === 'Escape'
+                          ? 'bg-white dark:bg-[#1D1716] text-red-700 dark:text-red-400 border-[#E6DDD0] dark:border-[#2E2422]'
+                          : 'bg-white dark:bg-[#1D1716] border-[#E6DDD0] dark:border-[#2E2422] hover:border-[#6B1D2F]'
+                    }`}
+                  >
+                    {k === 'Backspace' ? <Delete className="w-3.5 h-3.5" /> : k === 'Escape' ? 'C' : k === 'Enter' ? 'OK' : k}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {feedback && (
+            <p role="status" className="text-[11px] font-medium text-[#6B1D2F] dark:text-[#EAB344]">
+              {feedback}
+            </p>
+          )}
+
+          {/* Visible Payment Footer (Zero GST, Zero Table, Zero Branch) */}
+          <div className="border-t border-[#E6DDD0] dark:border-[#2E2422] pt-2.5 space-y-2.5">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
+                {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
+              </span>
+              <span className="font-mono-tabular text-xl font-bold text-[#6B1D2F] dark:text-[#EAB344]">
+                {formatINR(totalPaise)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['CASH', 'UPI', 'CARD', 'SPLIT'] as const).map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPaymentMode(m)}
+                  className={`py-2 rounded-lg text-[11px] font-semibold border ${
+                    paymentMode === m
+                      ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]'
+                      : 'border-[#E6DDD0] dark:border-[#2E2422]'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={handleHoldCart}
+                disabled={readOnly || lines.length === 0}
+                className="min-h-[42px] px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                <PauseCircle className="w-4 h-4" />
+                Hold
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLines([]);
+                  setSelectedLineId(null);
+                }}
+                disabled={lines.length === 0}
+                aria-label="Clear bill"
+                className="min-h-[42px] px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] disabled:opacity-40"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={readOnly || !isShiftOpen || lines.length === 0}
+                onClick={() =>
+                  setFeedback(
+                    readOnly
+                      ? 'Owner preview · Read only · No billing'
+                      : !isShiftOpen
+                        ? 'Open an authorized shift before billing.'
+                        : 'Live checkout posting requires verified terminal shift authorization.',
+                  )
+                }
+                className="min-h-[42px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+              >
+                {paymentMode === 'CASH' ? <Banknote className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
+                {readOnly
+                  ? 'Billing disabled (Preview)'
+                  : !isShiftOpen
+                    ? 'No open shift'
+                    : `Collect ${formatINR(totalPaise)}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

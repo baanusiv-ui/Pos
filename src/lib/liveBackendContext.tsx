@@ -1,0 +1,532 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ServerCapabilities } from './apiBase';
+import {
+  callCandidateCashier,
+  callCandidateFinance,
+  callCandidateOwnerAdmin,
+  type TokenProvider,
+} from './posApiClient';
+import type { Product, PurchaseOrder, UserRole } from '../types/domain';
+import type { MenuDisplay } from '../services/menuDisplay';
+import { summarize, type FinanceRow, type Summary } from '../services/ownerFinanceModel';
+import {
+  consolidateCashFlow,
+  type CommercialFinance,
+} from '../services/unifiedCashFlow';
+import type { PurchaseFinanceRow } from '../services/purchaseFinanceModel';
+import type { reviewMasters } from '../services/masterReview';
+
+export type ResourceStatus =
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  | 'error'
+  | 'forbidden'
+  | 'expired'
+  | 'unavailable';
+
+export interface ResourceState<T> {
+  status: ResourceStatus;
+  data: T | null;
+  error: string | null;
+  httpStatus?: number;
+}
+
+export interface LiveWorkspaceOverview {
+  trialApproved?: boolean;
+  version: string;
+  issue: string;
+  receiptWorker: boolean;
+  exchangeWorker: boolean;
+  held: number;
+  bills: number;
+  refunds: number;
+  revenue: number;
+  cost: number;
+  active?: {
+    id: string;
+    opened: string;
+    name: string;
+    own: boolean;
+    cashier: boolean;
+  };
+  history: {
+    closed: string;
+    variance: number;
+    petty: number;
+    counted: boolean;
+    reviewed: boolean;
+  }[];
+}
+
+export interface LiveBillingMenu {
+  display: MenuDisplay;
+  products: Product[];
+}
+
+export interface LiveStockReceipt {
+  id: string;
+  date: string;
+  invoice: string;
+  supplier: string;
+  total: number;
+  lines: number;
+}
+
+export interface LiveStockIngredient {
+  id: string;
+  name: string;
+  unit: string;
+  quantity: number;
+}
+
+export interface LiveStockPayload {
+  commercialFinance?: CommercialFinance;
+  purchaseFinance?: PurchaseFinanceRow[];
+  receipts?: LiveStockReceipt[];
+  revision: number;
+  pending: PurchaseOrder[];
+  suppliers: { id: string; name: string }[];
+  orders: PurchaseOrder[];
+  stock: LiveStockIngredient[];
+}
+
+export interface LiveFifoLot {
+  ingredient: string;
+  code: string;
+  date: string;
+  remaining: number;
+  value: number;
+}
+
+export interface LiveOwnerReview {
+  review: ReturnType<typeof reviewMasters> | null;
+  fifo: LiveFifoLot[];
+}
+
+export interface LiveStaffMember {
+  name: string;
+  role: string;
+  active: boolean;
+}
+
+export interface LiveMovementRow {
+  date: string;
+  ingredient: string;
+  kind: string;
+  quantity: number;
+}
+
+export interface LiveReceiptReadiness {
+  ready?: boolean;
+  status?: string;
+  provider?: string;
+  detail?: string;
+  [key: string]: unknown;
+}
+
+export interface LiveCashFlowSummary {
+  phase: string;
+  capitalPaise: number;
+  manualOutPaise: number;
+  purchasePaidPaise: number;
+  purchaseCreditPaise: number;
+  salesPaise: number;
+  refundPaise: number;
+  cashPaise: number;
+  bankAndUpiPaise: number;
+  clearingPaise: number;
+  availablePaise: number;
+  netIncludingClearingPaise: number;
+  reviewRequired: boolean;
+  duplicateCandidates: number;
+}
+
+export interface LiveBackendState {
+  token: TokenProvider;
+  role: UserRole;
+  aal: string;
+  authenticationMethod: string;
+  previewReadOnly: boolean;
+  ownerTools: boolean;
+  cashEnabled: boolean;
+  canMutate: boolean;
+  capabilities?: ServerCapabilities;
+  workspace: ResourceState<LiveWorkspaceOverview>;
+  billingMenu: ResourceState<LiveBillingMenu>;
+  stock: ResourceState<LiveStockPayload>;
+  ownerReview: ResourceState<LiveOwnerReview>;
+  staff: ResourceState<LiveStaffMember[]>;
+  movements: ResourceState<LiveMovementRow[]>;
+  financeRows: ResourceState<FinanceRow[]>;
+  financeSummary: Summary | null;
+  cashFlow: LiveCashFlowSummary | null;
+  receiptReadiness: ResourceState<LiveReceiptReadiness>;
+  lastSyncedAt: string | null;
+  loading: boolean;
+  sessionExpired: boolean;
+  // Legacy summary aliases retained for compatibility
+  billingMenuCount: number | null;
+  stockSummary: { lotCount: number; ingredientCount: number; lowStockCount: number } | null;
+  financeEntryCount: number | null;
+  error: string | null;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+const initialResource = <T,>(): ResourceState<T> => ({
+  status: 'idle',
+  data: null,
+  error: null,
+});
+
+export const LiveBackendContext = createContext<LiveBackendState | null>(null);
+
+function statusFromHttp(httpStatus: number, fallbackMessage: string): ResourceState<never> {
+  if (httpStatus === 401) {
+    return { status: 'expired', data: null, error: 'Session expired. Please sign in again.', httpStatus };
+  }
+  if (httpStatus === 403) {
+    return { status: 'forbidden', data: null, error: 'Permission restricted by server policy.', httpStatus };
+  }
+  if (httpStatus === 404 || httpStatus === 501) {
+    return { status: 'unavailable', data: null, error: fallbackMessage, httpStatus };
+  }
+  return { status: 'error', data: null, error: fallbackMessage, httpStatus };
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v));
+}
+
+export const LiveBackendProvider: React.FC<{
+  token: TokenProvider;
+  role: UserRole;
+  aal: string;
+  authenticationMethod: string;
+  previewReadOnly: boolean;
+  ownerTools: boolean;
+  cashEnabled: boolean;
+  capabilities?: ServerCapabilities;
+  logout: () => Promise<void>;
+  children: React.ReactNode;
+}> = ({
+  token,
+  role,
+  aal,
+  authenticationMethod,
+  previewReadOnly,
+  ownerTools,
+  cashEnabled,
+  capabilities,
+  logout,
+  children,
+}) => {
+  const [workspace, setWorkspace] = useState<ResourceState<LiveWorkspaceOverview>>(initialResource);
+  const [billingMenu, setBillingMenu] = useState<ResourceState<LiveBillingMenu>>(initialResource);
+  const [stock, setStock] = useState<ResourceState<LiveStockPayload>>(initialResource);
+  const [ownerReview, setOwnerReview] = useState<ResourceState<LiveOwnerReview>>(initialResource);
+  const [staff, setStaff] = useState<ResourceState<LiveStaffMember[]>>(initialResource);
+  const [movements, setMovements] = useState<ResourceState<LiveMovementRow[]>>(initialResource);
+  const [financeRows, setFinanceRows] = useState<ResourceState<FinanceRow[]>>(initialResource);
+  const [receiptReadiness, setReceiptReadiness] = useState<ResourceState<LiveReceiptReadiness>>(initialResource);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const canMutate = !previewReadOnly && cashEnabled;
+
+  const refresh = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const signal = controller.signal;
+
+    const accessToken = await token();
+    if (signal.aborted) return;
+    if (!accessToken) {
+      setSessionExpired(true);
+      const expired: ResourceState<never> = {
+        status: 'expired',
+        data: null,
+        error: 'Session expired. Please sign in again.',
+        httpStatus: 401,
+      };
+      setWorkspace(expired);
+      setBillingMenu(expired);
+      setStock(expired);
+      setOwnerReview(expired);
+      setStaff(expired);
+      setMovements(expired);
+      setFinanceRows(expired);
+      setReceiptReadiness(expired);
+      return;
+    }
+
+    setSessionExpired(false);
+    setLoading(true);
+    setWorkspace(prev => ({ ...prev, status: 'loading', error: null }));
+    setBillingMenu(prev => ({ ...prev, status: 'loading', error: null }));
+    setStock(prev => ({ ...prev, status: 'loading', error: null }));
+    setOwnerReview(prev => ({ ...prev, status: 'loading', error: null }));
+    setStaff(prev => ({ ...prev, status: 'loading', error: null }));
+    setMovements(prev => ({ ...prev, status: 'loading', error: null }));
+    setFinanceRows(prev => ({ ...prev, status: 'loading', error: null }));
+    setReceiptReadiness(prev => ({ ...prev, status: 'loading', error: null }));
+
+    let anySuccess = false;
+    let saw401 = false;
+
+    const runCashierOp = async <T,>(
+      op: string,
+      input: unknown | undefined,
+      validate: (val: unknown) => val is T,
+      setter: React.Dispatch<React.SetStateAction<ResourceState<T>>>,
+      label: string,
+    ) => {
+      try {
+        const res = await callCandidateCashier(accessToken, input !== undefined ? { op, input } : { op }, signal);
+        if (signal.aborted) return;
+        if (!res.ok) {
+          if (res.status === 401) saw401 = true;
+          const errBody = await res.json().catch(() => null);
+          const code = isObject(errBody) && typeof errBody.code === 'string' ? ` (${errBody.code})` : '';
+          setter(statusFromHttp(res.status, `${label} unavailable (HTTP ${res.status}${code})`));
+          return;
+        }
+        const body = await res.json().catch(() => null);
+        if (!isObject(body) || body.ok !== true) {
+          setter({ status: 'error', data: null, error: `${label} returned an invalid envelope.` });
+          return;
+        }
+        if (!validate(body.result)) {
+          setter({ status: 'error', data: null, error: `${label} returned an unexpected schema.` });
+          return;
+        }
+        anySuccess = true;
+        setter({ status: 'ready', data: body.result, error: null });
+      } catch (err) {
+        if (signal.aborted) return;
+        setter({
+          status: 'error',
+          data: null,
+          error: err instanceof Error ? err.message : `${label} request failed.`,
+        });
+      }
+    };
+
+    const runFinanceList = async () => {
+      try {
+        const res = await callCandidateFinance<{ rows: FinanceRow[] }>(
+          accessToken,
+          'list',
+          undefined,
+          '/api/candidate/finance',
+          signal,
+        );
+        if (signal.aborted) return;
+        if (!res.ok) {
+          if (res.status === 401) saw401 = true;
+          const code = typeof res.body?.code === 'string' ? ` (${res.body.code})` : '';
+          setFinanceRows(statusFromHttp(res.status, `Finance ledger unavailable (HTTP ${res.status}${code})`));
+          return;
+        }
+        const rows = res.body?.result?.rows;
+        if (!Array.isArray(rows)) {
+          setFinanceRows({ status: 'error', data: null, error: 'Finance ledger returned an unexpected schema.' });
+          return;
+        }
+        anySuccess = true;
+        setFinanceRows({ status: 'ready', data: rows, error: null });
+      } catch (err) {
+        if (signal.aborted) return;
+        setFinanceRows({
+          status: 'error',
+          data: null,
+          error: err instanceof Error ? err.message : 'Finance ledger request failed.',
+        });
+      }
+    };
+
+    const runReceiptReadiness = async () => {
+      try {
+        const res = await callCandidateOwnerAdmin<LiveReceiptReadiness>(
+          accessToken,
+          'receiptReadiness',
+          undefined,
+          signal,
+        );
+        if (signal.aborted) return;
+        if (res.status === 401) {
+          saw401 = true;
+          setReceiptReadiness(statusFromHttp(401, 'Session expired.'));
+          return;
+        }
+        if (res.status < 200 || res.status >= 300 || res.body?.ok !== true) {
+          setReceiptReadiness(
+            statusFromHttp(res.status, `Receipt readiness unavailable (HTTP ${res.status}).`),
+          );
+          return;
+        }
+        anySuccess = true;
+        setReceiptReadiness({
+          status: 'ready',
+          data: isObject(res.body.result) ? res.body.result : { status: 'available' },
+          error: null,
+        });
+      } catch (err) {
+        if (signal.aborted) return;
+        setReceiptReadiness({
+          status: 'error',
+          data: null,
+          error: err instanceof Error ? err.message : 'Receipt readiness probe failed.',
+        });
+      }
+    };
+
+    await Promise.allSettled([
+      runCashierOp<LiveWorkspaceOverview>(
+        'workspace',
+        undefined,
+        (v): v is LiveWorkspaceOverview => isObject(v) && typeof v.version === 'string' && Array.isArray(v.history),
+        setWorkspace,
+        'Register workspace',
+      ),
+      runCashierOp<LiveBillingMenu>(
+        'billingMenu',
+        undefined,
+        (v): v is LiveBillingMenu => isObject(v) && Array.isArray(v.products),
+        setBillingMenu,
+        'Billing menu',
+      ),
+      runCashierOp<LiveStockPayload>(
+        'stock',
+        undefined,
+        (v): v is LiveStockPayload => isObject(v) && Array.isArray(v.stock) && Array.isArray(v.suppliers),
+        setStock,
+        'Inventory & purchasing',
+      ),
+      runCashierOp<LiveOwnerReview>(
+        'ownerReview',
+        undefined,
+        (v): v is LiveOwnerReview => isObject(v) && Array.isArray(v.fifo),
+        setOwnerReview,
+        'Recipes, BOM & FIFO review',
+      ),
+      runCashierOp<LiveStaffMember[]>(
+        'ownerReview',
+        { section: 'staff' },
+        (v): v is LiveStaffMember[] => Array.isArray(v),
+        setStaff,
+        'Outlet staff roster',
+      ),
+      runCashierOp<LiveMovementRow[]>(
+        'movements',
+        undefined,
+        (v): v is LiveMovementRow[] => Array.isArray(v),
+        setMovements,
+        'Stock movements',
+      ),
+      runFinanceList(),
+      runReceiptReadiness(),
+    ]);
+
+    if (signal.aborted) return;
+    if (saw401) setSessionExpired(true);
+    if (anySuccess) setLastSyncedAt(new Date().toISOString());
+    setLoading(false);
+  }, [token]);
+
+  useEffect(() => {
+    void refresh();
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [refresh]);
+
+  const financeSummary = useMemo<Summary | null>(() => {
+    if (!financeRows.data) return null;
+    try {
+      return summarize(financeRows.data);
+    } catch {
+      return null;
+    }
+  }, [financeRows.data]);
+
+  const cashFlow = useMemo<LiveCashFlowSummary | null>(() => {
+    if (!financeRows.data || !stock.data?.purchaseFinance || !stock.data?.commercialFinance) {
+      return null;
+    }
+    try {
+      return consolidateCashFlow(
+        financeRows.data,
+        stock.data.purchaseFinance,
+        stock.data.commercialFinance,
+      );
+    } catch {
+      return null;
+    }
+  }, [financeRows.data, stock.data]);
+
+  const billingMenuCount = billingMenu.data ? billingMenu.data.products.length : null;
+  const stockSummary = useMemo(() => {
+    if (!stock.data) return null;
+    const totalIngredients = stock.data.stock.length;
+    const zeroStock = stock.data.stock.filter(i => !Number.isFinite(i.quantity) || i.quantity <= 0).length;
+    return {
+      lotCount: ownerReview.data ? ownerReview.data.fifo.length : 0,
+      ingredientCount: totalIngredients,
+      lowStockCount: zeroStock,
+    };
+  }, [stock.data, ownerReview.data]);
+  const financeEntryCount = financeRows.data ? financeRows.data.length : null;
+
+  const firstError =
+    workspace.error ||
+    billingMenu.error ||
+    stock.error ||
+    financeRows.error ||
+    null;
+
+  return (
+    <LiveBackendContext.Provider
+      value={{
+        token,
+        role,
+        aal,
+        authenticationMethod,
+        previewReadOnly,
+        ownerTools,
+        cashEnabled,
+        canMutate,
+        capabilities,
+        workspace,
+        billingMenu,
+        stock,
+        ownerReview,
+        staff,
+        movements,
+        financeRows,
+        financeSummary,
+        cashFlow,
+        receiptReadiness,
+        lastSyncedAt,
+        loading,
+        sessionExpired,
+        billingMenuCount,
+        stockSummary,
+        financeEntryCount,
+        error: firstError,
+        refresh,
+        logout,
+      }}
+    >
+      {children}
+    </LiveBackendContext.Provider>
+  );
+};
+
+export function useLiveBackend(): LiveBackendState | null {
+  return useContext(LiveBackendContext);
+}

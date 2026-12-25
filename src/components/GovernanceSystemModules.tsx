@@ -1485,6 +1485,26 @@ export const BackupSelfHealingAdminModule: React.FC<{
   const canRestore = sessionUser ? canRestoreBackups(sessionUser.role) : false;
   const canIntegrate = sessionUser ? canConfigureWhatsApp(sessionUser.role) : false;
 
+  const chainVerification = useMemo(() => verifyAuditLogChain(auditLogs), [auditLogs]);
+
+  const distinctRoles = useMemo(
+    () => Array.from(new Set(auditLogs.map((a) => a.actorRole))),
+    [auditLogs]
+  );
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs.filter((a) => {
+      const roleOk = auditRoleFilter === 'ALL' || a.actorRole === auditRoleFilter;
+      const queryOk =
+        !q ||
+        a.action.toLowerCase().includes(q) ||
+        a.details.toLowerCase().includes(q) ||
+        a.actorName.toLowerCase().includes(q);
+      return roleOk && queryOk;
+    });
+  }, [auditLogs, auditSearch, auditRoleFilter]);
+
   if (mode === 'backup_recovery') {
     if (!legacyWorkspaceRecoveryAllowed(import.meta.env.PROD, import.meta.env.VITE_POS_SHARED_REHEARSAL === 'true')) {
       return (
@@ -1778,26 +1798,6 @@ export const BackupSelfHealingAdminModule: React.FC<{
       </div>
     );
   }
-
-  const chainVerification = useMemo(() => verifyAuditLogChain(auditLogs), [auditLogs]);
-
-  const distinctRoles = useMemo(
-    () => Array.from(new Set(auditLogs.map((a) => a.actorRole))),
-    [auditLogs]
-  );
-
-  const filteredAuditLogs = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
-    return auditLogs.filter((a) => {
-      const roleOk = auditRoleFilter === 'ALL' || a.actorRole === auditRoleFilter;
-      const queryOk =
-        !q ||
-        a.action.toLowerCase().includes(q) ||
-        a.details.toLowerCase().includes(q) ||
-        a.actorName.toLowerCase().includes(q);
-      return roleOk && queryOk;
-    });
-  }, [auditLogs, auditSearch, auditRoleFilter]);
 
   const exportAuditCsv = () => {
     const rows = [

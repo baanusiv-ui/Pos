@@ -1,5 +1,5 @@
 import {registerPwa} from './pwa-register';
-import {mountStandalonePos} from './standalonePosApp';
+import {mountModernPos} from './ModernPosApp';
 
 registerPwa('/');
-mountStandalonePos();
+mountModernPos();

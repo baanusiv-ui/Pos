@@ -53,7 +53,6 @@ import {
 } from './components/FinanceModules';
 import {
   BackupSelfHealingAdminModule,
-  ComplianceBranchesFranchiseModule,
   IntegrationControlModule,
   ReportsModule,
 } from './components/GovernanceSystemModules';
@@ -86,10 +85,37 @@ import {
 } from './components/WorkforceFacilitiesModules';
 import { labelModule, NAV_GROUPS, UI_COPY } from './i18n/translations';
 import { useBusinessOS } from './store/BusinessOSContext';
+import { useLiveBackend } from './lib/liveBackendContext';
+import { LiveCashierView } from './components/LiveCashierView';
+import {
+  LiveAdminIntegrationsView,
+  LiveDashboardView,
+  LiveFinanceView,
+  LiveIngredientsView,
+  LiveMenuView,
+  LiveProductionView,
+  LivePurchasesView,
+  LiveRecipesBomView,
+  LiveReportsView,
+  LiveSalesView,
+  LiveShiftView,
+  LiveStaffView,
+  LiveSuppliersView,
+} from './components/LiveOperationalModules';
 import { ModuleId, UserRole } from './types/domain';
 import { canAccessModule } from './utils/rbac';
-import { usesExpressCashier } from './plugins/express-cashier';
-import { LegacyRegister } from './plugins/express-cashier/LegacyRegister';
+import brandLogo from './assets/images/paanagam_brand_logo_1795600408911.jpg';
+
+const EXCLUDED_NAV_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>([
+  'branch_management',
+  'franchise_management',
+  'customers_loyalty',
+  'marketing_intelligence',
+  'google_analytics',
+  'ai_advisor',
+  'self_healing',
+  'backup_recovery',
+]);
 
 const MODULE_ICONS: Record<ModuleId, React.ComponentType<{ className?: string }>> = {
   executive_dashboard: LayoutDashboard,
@@ -131,7 +157,68 @@ const sharedRehearsal=import.meta.env.VITE_POS_SHARED_REHEARSAL==='true';
 const navigationAllowed=sharedRehearsal?rehearsalNavigable:isNavigableModule;
 const quickForRole=sharedRehearsal?rehearsalQuickModules:getQuickModules;
 
-function renderActiveModule(activeModule: ModuleId, role?: UserRole, salesFocus?: { billId?: string; online?: boolean; revision: number }): React.ReactNode {
+function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactNode {
+  if (role && !canAccessModule(role, activeModule)) {
+    return (
+      <div className="p-8 text-center bg-white dark:bg-[#1D1716] rounded-2xl border border-red-200 dark:border-red-900 shadow-sm space-y-2">
+        <ShieldAlert className="w-12 h-12 text-red-500 mx-auto" />
+        <h3 className="text-lg font-bold text-red-700 dark:text-red-400">Access Restricted</h3>
+        <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2]">
+          Your role ({role.replace('_', ' ')}) does not have permission to view this module.
+        </p>
+      </div>
+    );
+  }
+  switch (activeModule) {
+    case 'executive_dashboard':
+      return <LiveDashboardView />;
+    case 'pos_billing':
+      return <LiveCashierView />;
+    case 'orders_kitchen':
+      return <LiveSalesView />;
+    case 'shift_cash':
+      return <LiveShiftView />;
+    case 'menu_engineering':
+      return <LiveMenuView />;
+    case 'inventory':
+      return <LiveIngredientsView />;
+    case 'recipes_production':
+      return <LiveRecipesBomView />;
+    case 'production':
+      return <LiveProductionView />;
+    case 'procurement':
+      return <LivePurchasesView />;
+    case 'suppliers':
+      return <LiveSuppliersView />;
+    case 'daily_expenses':
+      return <LiveFinanceView title="Daily Expenses" filterType="EXPENSE" />;
+    case 'petty_cash':
+      return <LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" />;
+    case 'investment_assets':
+      return <LiveFinanceView title="Capital Investments" filterType="INVESTMENT" />;
+    case 'finance_accounting':
+    case 'bank_reconciliation':
+      return <LiveFinanceView />;
+    case 'reports':
+      return <LiveReportsView />;
+    case 'employees_attendance':
+      return <LiveStaffView />;
+    case 'integration_control':
+    case 'system_admin':
+      return <LiveAdminIntegrationsView />;
+    default:
+      return (
+        <div role="status" className="p-6 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] text-sm text-[#6B5D57] dark:text-[#B6A9A2]">
+          This workspace is unavailable or consolidated into Administration & Integrations in the live session.
+        </div>
+      );
+  }
+}
+
+function renderActiveModule(activeModule: ModuleId, role?: UserRole, salesFocus?: { billId?: string; online?: boolean; revision: number }, isLiveSession = false): React.ReactNode {
+  if (isLiveSession) {
+    return renderLiveModule(activeModule, role);
+  }
   if (role && !canAccessModule(role, activeModule)) {
     return (
       <div className="p-8 text-center bg-white dark:bg-[#1D1716] rounded-2xl border border-red-200 dark:border-red-900 shadow-sm space-y-2">
@@ -197,10 +284,6 @@ function renderActiveModule(activeModule: ModuleId, role?: UserRole, salesFocus?
       return <AIAdvisorModule />;
     case 'employees_attendance':
       return <EmployeesAttendanceModule />;
-    case 'branch_management':
-      return <ComplianceBranchesFranchiseModule mode="branch_management" />;
-    case 'franchise_management':
-      return <ComplianceBranchesFranchiseModule mode="franchise_management" />;
     case 'reports':
       return <ReportsModule />;
     case 'integration_control':
@@ -227,8 +310,6 @@ export default function App() {
     activeModule,
     setActiveModule,
     selectedBranchId,
-    setSelectedBranchId,
-    branches,
     products,
     sales,
     customers,
@@ -236,6 +317,7 @@ export default function App() {
     onlineOrderRequests,
     logout,
   } = useBusinessOS();
+  const liveBackend = useLiveBackend();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -262,15 +344,17 @@ export default function App() {
     }
   }, [activeModule]);
 
-  // Ensure activeModule is authorized for the current user role
+  // Ensure activeModule is authorized for the current user role and not excluded
   useEffect(() => {
-    if (sessionUser && !navigationAllowed(sessionUser.role, activeModule)) {
-      const allowed = quickForRole(sessionUser.role);
+    if (sessionUser && (!navigationAllowed(sessionUser.role, activeModule) || (liveBackend && EXCLUDED_NAV_MODULES.has(activeModule)))) {
+      const allowed = quickForRole(sessionUser.role).filter((m) => !EXCLUDED_NAV_MODULES.has(m));
       if (allowed.length > 0) {
         setActiveModule(allowed[0]);
+      } else {
+        setActiveModule('executive_dashboard');
       }
     }
-  }, [sessionUser, activeModule, setActiveModule]);
+  }, [sessionUser, activeModule, setActiveModule, liveBackend]);
 
   const togglePinModule = (modId: ModuleId) => {
     setPinnedModules((prev) => {
@@ -292,6 +376,7 @@ export default function App() {
     return NAV_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((m) => {
+        if (EXCLUDED_NAV_MODULES.has(m)) return false;
         if (!navigationAllowed(sessionUser.role, m)) return false;
         if (!q) return true;
         return (
@@ -302,10 +387,10 @@ export default function App() {
     })).filter((g) => g.items.length > 0);
   }, [sessionUser, globalQuery]);
 
-  // Global cross-entity search results (Bills, SKUs, Customers, SOPs)
+  // Global cross-entity search results (disabled in live backend mode to avoid searching local seed data)
   const globalDataMatches = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
-    if (sharedRehearsal || q.length < 2 || !sessionUser) return [];
+    if (liveBackend || sharedRehearsal || q.length < 2 || !sessionUser) return [];
     const hits: { id: string; title: string; subtitle: string; target: ModuleId }[] = [];
 
     products
@@ -357,38 +442,31 @@ export default function App() {
       );
 
     return hits.filter((h) => canAccessModule(sessionUser.role, h.target)).slice(0, 6);
-  }, [globalQuery, sessionUser, products, sales, customers, recipes, selectedBranchId]);
+  }, [liveBackend, globalQuery, sessionUser, products, sales, customers, recipes, selectedBranchId]);
 
   if (!sessionUser) {
     return <AuthGate />;
   }
 
-  if (usesExpressCashier(sessionUser.role, sharedRehearsal)) {
-    return <LegacyRegister key={`${sessionUser.uid}:${sessionUser.role}:${sessionUser.branchId}:${selectedBranchId}`} />;
-  }
-
   const copy = UI_COPY[language];
-  const canMultiBranch = !sharedRehearsal && (
-    sessionUser.role === 'OWNER' ||
-    sessionUser.role === 'SUPER_ADMIN' ||
-    sessionUser.role === 'ACCOUNTANT' ||
-    sessionUser.role === 'AUDITOR');
-
   const currentModuleTitle = labelModule(activeModule, language);
   const canOpenPos = canAccessModule(sessionUser.role, 'pos_billing');
-  const pendingOnlineCount = !sharedRehearsal && canReviewIncomingOrders(sessionUser.role) ? branchRecords(onlineOrderRequests, sessionUser.role, sessionUser.branchId, selectedBranchId).filter(o => o.status === 'PENDING_REVIEW').length : 0;
+  const pendingOnlineCount = !liveBackend && !sharedRehearsal && canReviewIncomingOrders(sessionUser.role) ? branchRecords(onlineOrderRequests, sessionUser.role, sessionUser.branchId, selectedBranchId).filter(o => o.status === 'PENDING_REVIEW').length : 0;
 
-  const visiblePinned = pinnedModules.filter((m) => navigationAllowed(sessionUser.role, m));
-  const quickModules = quickForRole(sessionUser.role);
+  const visiblePinned = pinnedModules.filter(
+    (m) => !EXCLUDED_NAV_MODULES.has(m) && navigationAllowed(sessionUser.role, m)
+  );
+  const quickModules = quickForRole(sessionUser.role).filter(
+    (m) => !EXCLUDED_NAV_MODULES.has(m)
+  );
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white dark:bg-[#1D1716] border-r border-[#E6DDD0] dark:border-[#2E2422]">
       <div className="px-4 py-4 border-b border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/src/assets/images/paanagam_brand_logo_1795600408911.jpg"
+            src={brandLogo}
             alt="Paanagam emblem"
-            referrerPolicy="no-referrer"
             className="w-8 h-8 rounded-lg object-cover border border-[#D99B26]/40 shrink-0"
           />
           <div className="min-w-0">
@@ -409,27 +487,11 @@ export default function App() {
         </button>
       </div>
 
-      {/* Branch Scope + Global Quick Search */}
+      {/* Outlet Identity + Global Quick Search */}
       <div className="px-3 pt-3 pb-2.5 border-b border-[#E6DDD0]/60 dark:border-[#2E2422] space-y-2">
-        {canMultiBranch && branches.length > 1 ? (
-          <select
-            aria-label="Active Branch Scope"
-            value={selectedBranchId}
-            onChange={(e) => setSelectedBranchId(e.target.value)}
-            className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-1.5 text-xs font-medium"
-          >
-            <option value="ALL">All Paanagam Branches</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] dark:bg-[#261E1D] text-xs font-medium truncate">
-            {branches.find((b) => b.id === selectedBranchId)?.name || selectedBranchId}
-          </div>
-        )}
+        <div className="px-2.5 py-1.5 rounded-lg bg-[#FAF6F0] dark:bg-[#261E1D] text-xs font-medium truncate text-[#6B1D2F] dark:text-[#EAB344]">
+          {language === 'ta' ? 'வலையப்பட்டி · பானகம் கஃபே' : 'Valayapatty · Paanagam Café'}
+        </div>
 
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-2.5 top-2.5" />
@@ -437,7 +499,7 @@ export default function App() {
             type="search"
             value={globalQuery}
             onChange={(e) => setGlobalQuery(e.target.value)}
-            placeholder="Search modules, SKUs, bills..."
+            placeholder={liveBackend ? 'Search modules...' : 'Search modules, SKUs, bills...'}
             aria-label="Global OS Search"
             className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] pl-8 pr-2.5 py-1.5 text-xs"
           />
@@ -649,6 +711,18 @@ export default function App() {
                 {pendingOnlineCount} Online Order(s)
               </button>
             )}
+            {liveBackend && (
+              <button
+                type="button"
+                onClick={() => void liveBackend.refresh()}
+                disabled={liveBackend.loading}
+                aria-label="Sync backend data"
+                className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-1.5 text-xs font-medium hover:border-[#6B1D2F] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${liveBackend.loading ? 'animate-spin' : ''}`} />
+                <span>{language === 'ta' ? 'புதுப்பி' : 'Sync'}</span>
+              </button>
+            )}
             <span className="hidden md:inline text-xs text-[#6B5D57] dark:text-[#B6A9A2] whitespace-nowrap">
               {isOnline ? copy.online : copy.offline}
             </span>
@@ -665,8 +739,40 @@ export default function App() {
           </div>
         </header>
 
+        {liveBackend?.sessionExpired && (
+          <div
+            role="alert"
+            className="px-4 sm:px-6 py-2.5 bg-red-50 dark:bg-red-950/40 border-b border-red-300 dark:border-red-900 text-xs text-red-900 dark:text-red-200 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="font-semibold">
+              Session expired. Sign in again to restore authoritative backend access.
+            </span>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="px-3 py-1 rounded-lg bg-[#6B1D2F] text-white font-semibold"
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+
+        {liveBackend?.previewReadOnly && (
+          <div
+            role="status"
+            className="px-4 sm:px-6 py-2 bg-[#D99B26]/15 border-b border-[#D99B26]/40 text-xs text-[#231917] dark:text-[#F7F1E8] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="font-semibold">
+              Owner preview · Read only · No billing
+            </span>
+            <span className="font-mono-tabular text-[11px] opacity-80">
+              {liveBackend.role} · {liveBackend.aal.toUpperCase()}
+            </span>
+          </div>
+        )}
+
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          <React.Fragment key={JSON.stringify([sessionUser?.uid,sessionUser?.role,sessionUser?.branchId,selectedBranchId])}>{renderActiveModule(activeModule, sessionUser?.role, salesFocus)}</React.Fragment>
+          <React.Fragment key={JSON.stringify([sessionUser?.uid,sessionUser?.role,sessionUser?.branchId,selectedBranchId,Boolean(liveBackend)])}>{renderActiveModule(activeModule, sessionUser?.role, salesFocus, Boolean(liveBackend))}</React.Fragment>
         </main>
       </div>
 

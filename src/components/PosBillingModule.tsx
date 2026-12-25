@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useBusinessOS } from '../store/BusinessOSContext';
+import { useLiveBackend } from '../lib/liveBackendContext';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
 import {
   buildReceiptPdfDocument,
@@ -50,6 +52,15 @@ import { visibleSales, effectiveBranch, visibleHeldBills } from '../utils/naviga
 import { BillAdjustmentPanel } from './BillAdjustmentPanel';
 import { printThermalReceipt } from '../utils/printReceipt';
 import { formatINR, normalizeIndianPhone } from '../utils/formatters';
+
+function getCartLineKey(line: CartLineInput): string {
+  const modKey = line.selectedModifiers.map((m) => m.id).sort().join(',');
+  const subsKey = Object.entries(line.substitutionOverrides || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join(',');
+  return `${line.product.id}|${line.orderType || 'DINE_IN'}|${line.sizeVariant || 'REGULAR'}|${modKey}|${subsKey}`;
+}
 
 export const PosBillingModule: React.FC = () => {
   const {
@@ -79,6 +90,8 @@ export const PosBillingModule: React.FC = () => {
     sessionUser,
   } = useBusinessOS();
 
+  const liveBackend = useLiveBackend();
+  const isReadOnlyPreview = liveBackend?.previewReadOnly === true;
   const branchId=sessionUser?effectiveBranch(sessionUser.role,sessionUser.branchId,selectedBranchId):'';
   const scopedHeldBills=sessionUser?visibleHeldBills(heldBills,sessionUser.role,sessionUser.branchId,selectedBranchId,sessionUser.uid):[];
   const activeBranch = branches.find((b) => b.id === branchId) || branches[0];
@@ -100,7 +113,6 @@ export const PosBillingModule: React.FC = () => {
     return products.slice(0, 4).map((p) => p.id);
   });
   const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
-  const [tableNumber, setTableNumber] = useState('T-04');
   const [lines, setLines] = useState<CartLineInput[]>([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'SPLIT'>('UPI');
@@ -427,16 +439,19 @@ export const PosBillingModule: React.FC = () => {
   };
 
   const handleHoldCart = () => {
+    if (isReadOnlyPreview) {
+      setError('Read-only preview mode: holding bills is disabled by server policy.');
+      return;
+    }
     if (lines.length === 0) return;
     const held=holdPosCart({
       label:
         effectiveOrderType === 'DINE_IN_TAKEAWAY'
-          ? `Dine In + Takeaway (${tableNumber})`
+          ? 'Dine In + Takeaway'
           : effectiveOrderType === 'DINE_IN'
-          ? `Table ${tableNumber}`
+          ? 'Dine In'
           : 'Takeaway',
       orderType: effectiveOrderType,
-      tableNumber: dineInQty > 0 ? tableNumber : undefined,
       discountPercent,
       lines,
     });
@@ -468,12 +483,15 @@ export const PosBillingModule: React.FC = () => {
     }
     setLines(restoredLines);
     setOrderType(target.orderType === 'TAKEAWAY' ? 'TAKEAWAY' : 'DINE_IN');
-    setTableNumber(target.tableNumber || 'T-04');
     setDiscountPercent(target.discountPercent || 0);
   };
 
   const handleCompleteSale = async (opts?: { forceCash?: boolean; autoPrint?: boolean }) => {
     if (checkoutInFlight.current) return;
+    if (isReadOnlyPreview) {
+      setError('Read-only preview mode: billing checkout is disabled by server policy.');
+      return;
+    }
     if (!isShiftOpen) {
       setError('Shift check failed: An active cashier shift must be opened before billing.');
       setShowOpenShiftModal(true);
@@ -524,7 +542,6 @@ export const PosBillingModule: React.FC = () => {
     const res = await completePosSale({
       lines: normalizedLines,
       orderType: effectiveOrderType,
-      tableNumber: dineInQty > 0 ? tableNumber : undefined,
       discountPercent,
       splits,
       txId,
@@ -990,129 +1007,148 @@ export const PosBillingModule: React.FC = () => {
               ))}
             </div>
 
-          {(orderType === 'DINE_IN' || dineInQty > 0) && (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-[#6B5D57]">Table:</span>
-              {['T-01', 'T-02', 'T-03', 'T-04', 'T-05'].map((tbl) => (
-                <button
-                  key={tbl}
-                  type="button"
-                  onClick={() => setTableNumber(tbl)}
-                  className={`px-2.5 py-1 rounded border font-mono-tabular ${
-                    tableNumber === tbl
-                      ? 'border-[#6B1D2F] bg-[#6B1D2F]/10 font-semibold'
-                      : 'border-[#E6DDD0] dark:border-[#2E2422]'
-                  }`}
-                >
-                  {tbl}
-                </button>
-              ))}
-            </div>
-          )}
+          <MotionConfig reducedMotion="user">
+            <div className="relative divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] max-h-64 overflow-y-auto overflow-x-hidden">
+              <AnimatePresence initial={false} mode="popLayout">
+                {lines.length === 0 ? (
+                  <motion.p
+                    key="cart-empty"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="py-8 text-center text-sm text-[#6B5D57] dark:text-[#B6A9A2]"
+                  >
+                    Tap menu items on the left to start billing. Switch Dine In / Takeaway anytime to combine both in one bill.
+                  </motion.p>
+                ) : (
+                  lines.map((line, idx) => {
+                    const lineKey = getCartLineKey(line);
+                    const baseUnitPaise = resolveUnitPriceForSize(line.product, line.sizeVariant);
+                    const subEntries = Object.entries(line.substitutionOverrides || {});
+                    const lineMode = line.orderType || orderType;
 
-          <div className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] max-h-64 overflow-y-auto">
-            {lines.length === 0 ? (
-              <p className="py-8 text-center text-sm text-[#6B5D57] dark:text-[#B6A9A2]">
-                Tap menu items on the left to start billing. Switch Dine In / Takeaway anytime to combine both in one bill.
-              </p>
-            ) : (
-              lines.map((line, idx) => {
-                const baseUnitPaise = resolveUnitPriceForSize(line.product, line.sizeVariant);
-                const subEntries = Object.entries(line.substitutionOverrides || {});
-                const lineMode = line.orderType || orderType;
-
-                // Check if any ingredient in product recipe falls below threshold
-                const prodRecipe = recipes.find((r) => r.id === line.product.recipeId);
-                let isLowStock = false;
-                let lowStockIngredientName = '';
-                let remainingQtyForLow = 0;
-                if (prodRecipe) {
-                  for (const ingLine of prodRecipe.ingredients) {
-                    const rem = ingredientRemainingStockMap.get(ingLine.ingredientId) ?? 999999;
-                    if (rem <= lowStockThreshold) {
-                      isLowStock = true;
-                      const ingObj = ingredients.find((i) => i.id === ingLine.ingredientId);
-                      lowStockIngredientName = ingObj?.name || ingLine.ingredientId;
-                      remainingQtyForLow = rem;
-                      break;
+                    // Check if any ingredient in product recipe falls below threshold
+                    const prodRecipe = recipes.find((r) => r.id === line.product.recipeId);
+                    let isLowStock = false;
+                    let lowStockIngredientName = '';
+                    let remainingQtyForLow = 0;
+                    if (prodRecipe) {
+                      for (const ingLine of prodRecipe.ingredients) {
+                        const rem = ingredientRemainingStockMap.get(ingLine.ingredientId) ?? 999999;
+                        if (rem <= lowStockThreshold) {
+                          isLowStock = true;
+                          const ingObj = ingredients.find((i) => i.id === ingLine.ingredientId);
+                          lowStockIngredientName = ingObj?.name || ingLine.ingredientId;
+                          remainingQtyForLow = rem;
+                          break;
+                        }
+                      }
                     }
-                  }
-                }
 
-                return (
-                  <div key={idx} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-sm font-medium truncate">
-                          {line.product.name}
-                          {line.sizeVariant && line.sizeVariant !== 'REGULAR'
-                            ? ` (${line.sizeVariant})`
-                            : ''}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => toggleLineOrderType(idx)}
-                          title="Click to switch item between Dine In and Takeaway"
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                            lineMode === 'TAKEAWAY'
-                              ? 'border-[#D99B26]/50 bg-[#D99B26]/10 text-[#8A5A00] dark:text-[#EAB344]'
-                              : 'border-[#1E4D3B]/40 bg-[#1E4D3B]/10 text-[#1E4D3B] dark:text-[#6EE7B7]'
-                          }`}
-                        >
-                          {lineMode === 'TAKEAWAY' ? 'Takeaway' : 'Dine In'}
-                        </button>
-                        {isLowStock && (
-                          <span
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse"
-                            title={`Low Stock Flag: ${lowStockIngredientName} remaining stock (${remainingQtyForLow}) is at or below threshold (${lowStockThreshold})`}
+                    return (
+                      <motion.div
+                        key={lineKey}
+                        layout="position"
+                        initial={{ opacity: 0, x: 16, scale: 0.98 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        exit={{
+                          opacity: 0,
+                          x: -18,
+                          scale: 0.96,
+                          transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                        }}
+                        transition={{
+                          duration: 0.22,
+                          ease: [0.22, 1, 0.36, 1],
+                          layout: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+                        }}
+                        className="w-full py-2.5 flex items-center justify-between gap-2 bg-white dark:bg-[#1D1716]"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-medium truncate">
+                              {line.product.name}
+                              {line.sizeVariant && line.sizeVariant !== 'REGULAR'
+                                ? ` (${line.sizeVariant})`
+                                : ''}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => toggleLineOrderType(idx)}
+                              title="Click to switch item between Dine In and Takeaway"
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                lineMode === 'TAKEAWAY'
+                                  ? 'border-[#D99B26]/50 bg-[#D99B26]/10 text-[#8A5A00] dark:text-[#EAB344]'
+                                  : 'border-[#1E4D3B]/40 bg-[#1E4D3B]/10 text-[#1E4D3B] dark:text-[#6EE7B7]'
+                              }`}
+                            >
+                              {lineMode === 'TAKEAWAY' ? 'Takeaway' : 'Dine In'}
+                            </button>
+                            {isLowStock && (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 animate-pulse"
+                                title={`Low Stock Flag: ${lowStockIngredientName} remaining stock (${remainingQtyForLow}) is at or below threshold (${lowStockThreshold})`}
+                              >
+                                ⚠️ Low Stock ({lowStockIngredientName}: {remainingQtyForLow})
+                              </span>
+                            )}
+                          </div>
+                          {line.selectedModifiers.length > 0 && (
+                            <p className="text-xs text-[#6B5D57]">
+                              + {line.selectedModifiers.map((m) => m.name).join(', ')}
+                            </p>
+                          )}
+                          {subEntries.length > 0 && (
+                            <p className="text-[11px] text-[#1E4D3B] dark:text-[#6EE7B7]">
+                              Sub:{' '}
+                              {subEntries
+                                .map(([, subId]) => ingredients.find((i) => i.id === subId)?.name || subId)
+                                .join(', ')}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateQty(idx, -1)}
+                            aria-label={`Decrease quantity for ${line.product.name}`}
+                            className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
                           >
-                            ⚠️ Low Stock ({lowStockIngredientName}: {remainingQtyForLow})
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <motion.span
+                            key={line.qty}
+                            initial={{ scale: 1.25, opacity: 0.7 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                            className="w-6 text-center font-mono-tabular text-sm font-semibold inline-block"
+                          >
+                            {line.qty}
+                          </motion.span>
+                          <button
+                            type="button"
+                            onClick={() => updateQty(idx, 1)}
+                            aria-label={`Increase quantity for ${line.product.name}`}
+                            className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="w-20 text-right font-mono-tabular text-sm font-semibold">
+                            {formatINR(
+                              (baseUnitPaise +
+                                line.selectedModifiers.reduce((a, m) => a + m.pricePaise, 0)) *
+                                line.qty
+                            )}
                           </span>
-                        )}
-                      </div>
-                      {line.selectedModifiers.length > 0 && (
-                        <p className="text-xs text-[#6B5D57]">
-                          + {line.selectedModifiers.map((m) => m.name).join(', ')}
-                        </p>
-                      )}
-                      {subEntries.length > 0 && (
-                        <p className="text-[11px] text-[#1E4D3B] dark:text-[#6EE7B7]">
-                          Sub:{' '}
-                          {subEntries
-                            .map(([, subId]) => ingredients.find((i) => i.id === subId)?.name || subId)
-                            .join(', ')}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => updateQty(idx, -1)}
-                        className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-6 text-center font-mono-tabular text-sm font-semibold">
-                        {line.qty}
-                      </span>
-                      <button
-                        onClick={() => updateQty(idx, 1)}
-                        className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-20 text-right font-mono-tabular text-sm font-semibold">
-                        {formatINR(
-                          (baseUnitPaise +
-                            line.selectedModifiers.reduce((a, m) => a + m.pricePaise, 0)) *
-                            line.qty
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })
+                )}
+              </AnimatePresence>
+            </div>
+          </MotionConfig>
         </div>
 
         <div className="space-y-3 border-t border-[#E6DDD0] dark:border-[#2E2422] pt-3">
@@ -1130,16 +1166,12 @@ export const PosBillingModule: React.FC = () => {
           {lines.length>0&&<BillAdjustmentPanel lines={lines}/>}
           <div className="space-y-1 text-sm">
             <div className="flex justify-between text-xs text-[#6B5D57] dark:text-[#B6A9A2]">
-              <span>Taxable Subtotal</span>
+              <span>Subtotal</span>
               <span className="font-mono-tabular">{formatINR(totals.subtotalPaise)}</span>
             </div>
             <div className="flex justify-between text-xs text-[#6B5D57] dark:text-[#B6A9A2]">
               <span>Discount</span>
               <span className="font-mono-tabular">-{formatINR(totals.discountPaise)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-[#6B5D57] dark:text-[#B6A9A2]">
-              <span>GST (CGST + SGST)</span>
-              <span className="font-mono-tabular">{formatINR(totals.taxPaise)}</span>
             </div>
             <div className="flex justify-between text-lg font-bold pt-1">
               <span>Payable Total</span>
@@ -1209,11 +1241,16 @@ export const PosBillingModule: React.FC = () => {
           )}
 
           <div className="space-y-2">
+            {isReadOnlyPreview && (
+              <p role="status" className="text-[11px] font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-lg px-2.5 py-1.5">
+                Read-only preview: checkout and hold actions are disabled by server policy.
+              </p>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={handleHoldCart}
-                disabled={lines.length === 0}
+                disabled={isReadOnlyPreview || lines.length === 0}
                 className="min-h-[44px] px-3 py-2.5 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
               >
                 <PauseCircle className="w-4 h-4" /> Hold
@@ -1237,7 +1274,7 @@ export const PosBillingModule: React.FC = () => {
                   }
                   handleCompleteSale();
                 }}
-                disabled={submitting || lines.length === 0}
+                disabled={isReadOnlyPreview || submitting || lines.length === 0}
                 className={`min-h-[44px] flex-1 py-2.5 rounded-xl font-semibold text-sm hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 ${
                   !isShiftOpen ? 'bg-amber-600 text-white' : 'bg-[#1E4D3B] text-white'
                 }`}
@@ -1265,7 +1302,7 @@ export const PosBillingModule: React.FC = () => {
                 }
                 handleCompleteSale({ forceCash: true, autoPrint: true });
               }}
-              disabled={submitting || lines.length === 0}
+              disabled={isReadOnlyPreview || submitting || lines.length === 0}
               className={`min-h-[44px] w-full py-2.5 px-3 rounded-xl font-semibold text-sm hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 ${
                 !isShiftOpen ? 'bg-amber-700 text-white' : 'bg-[#6B1D2F] text-white'
               }`}
@@ -1736,21 +1773,13 @@ export const PosBillingModule: React.FC = () => {
               </div>
             </div>
             <div>
-              <label className="block font-semibold text-[#6B5D57] mb-1">GSTIN & Footer Note</label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={printerForm.gstin}
-                  onChange={(e) => setPrinterForm({ ...printerForm, gstin: e.target.value })}
-                  placeholder="GSTIN"
-                  className="rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2 font-mono-tabular"
-                />
-                <input
-                  value={printerForm.footerNote}
-                  onChange={(e) => setPrinterForm({ ...printerForm, footerNote: e.target.value })}
-                  placeholder="Footer note"
-                  className="rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2"
-                />
-              </div>
+              <label className="block font-semibold text-[#6B5D57] mb-1">Receipt Footer Note</label>
+              <input
+                value={printerForm.footerNote}
+                onChange={(e) => setPrinterForm({ ...printerForm, footerNote: e.target.value })}
+                placeholder="Footer note"
+                className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2"
+              />
             </div>
             <div className="flex flex-wrap gap-4 pt-1">
               <label className="flex items-center gap-2 cursor-pointer">
