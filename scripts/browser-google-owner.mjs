@@ -176,7 +176,7 @@ try{
  assert.equal(await page.locator('input').count(),0);
  assert.deepEqual(await page.getByRole('button').allTextContents(),['தமிழ்','Continue with Google']);
  await button.click();
- await page.getByText(/COOKIE_MISSING/).waitFor();
+ await page.getByRole('alert').locator('.auth-error-title').filter({hasText:'COOKIE_MISSING'}).waitFor();
  await page.getByRole('button',{name:'Retry'}).click();
  await button.waitFor();
  const cookies=await page.context().cookies(origin);
