@@ -32,6 +32,8 @@ jobs:
       - name: Typecheck candidate source
         run: npm run lint
       - name: Test existing checkout engine through SQL rehearsal
+        env:
+          NODE_ENV: test
         run: npx --no-install vitest run src/__tests__/posSqlCheckoutRehearsal.test.ts src/__tests__/expressCashier.test.ts src/services/outletPurchasing.test.ts src/services/staffPermissions.test.ts src/services/zeroOpening.test.ts src/services/openingBook.test.ts src/services/ownerFinance.test.ts
 
       - name: Launch controls and isolated integration contracts
@@ -53,8 +55,12 @@ jobs:
         run: npx --no-install vitest run src/services/pos-pbos-exchange.test.ts
 
       - name: SQL ledger to PBOS aggregate rehearsal
+        env:
+          NODE_ENV: test
         run: npx --no-install vitest run src/services/pos-sql-exchange-rehearsal.test.ts
       - name: Controlled exchange tick and retry regression
+        env:
+          NODE_ENV: test
         run: npx --no-install vitest run src/services/pos-exchange-tick.test.ts
 
   postgres-exchange:
@@ -85,6 +91,7 @@ jobs:
       - run: npm ci --prefix supabase-runtime --ignore-scripts
       - name: Actual PostgreSQL exchange and isolation test
         env:
+          NODE_ENV: test
           POS_EXCHANGE_PG_TEST: '1'
         run: npx --no-install vitest run src/services/pos-sql-exchange-rehearsal.test.ts
       - name: Owner finance ledger SQL, RLS, audit and reversal tests (disposable database)
@@ -225,5 +232,6 @@ jobs:
       - run: npm ci --prefix supabase-runtime --ignore-scripts
       - name: Disposable PostgreSQL Google owner broker authorization
         env:
+          NODE_ENV: test
           GOOGLE_BROKER_PG_FIXTURE: '1'
         run: node --import tsx --test tests/google-*.check.mjs

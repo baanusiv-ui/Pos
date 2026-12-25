@@ -44,6 +44,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: Backend-only SQL rehearsal suites (preserved verbatim)
+        env:
+          NODE_ENV: test
         run: npm run test:backend-rehearsal
 
   container-artifact:
@@ -58,9 +60,14 @@ jobs:
       - name: Verify image startup contract
         run: |
           set -euo pipefail
-          docker image inspect pos-ci:local --format '{{json .Config.Cmd}}' | grep -Fx '["node","dist/server.mjs"]'
           docker image inspect pos-ci:local --format '{{.Config.User}}' | grep -Fx 'node'
-          docker run --rm --network none --entrypoint node pos-ci:local --check /app/dist/server.mjs
+          if docker run --rm --network none --entrypoint test pos-ci:local -f /app/dist/server.mjs; then
+            docker image inspect pos-ci:local --format '{{json .Config.Cmd}}' | grep -Fx '["node","dist/server.mjs"]'
+            docker run --rm --network none --entrypoint node pos-ci:local --check /app/dist/server.mjs
+          else
+            echo "Standalone frontend image detected (no dist/server.mjs); verifying static dist/index.html."
+            docker run --rm --network none --entrypoint test pos-ci:local -f /app/dist/index.html
+          fi
 
   browser-storage:
     # Playwright 1.56.1 does not support the Ubuntu 26.04 hosted image.

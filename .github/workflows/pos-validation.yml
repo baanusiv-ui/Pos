@@ -66,4 +66,6 @@ jobs:
         run: npm ci
 
       - name: Backend-only SQL rehearsal suites (preserved verbatim)
+        env:
+          NODE_ENV: test
         run: npm run test:backend-rehearsal
