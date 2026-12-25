@@ -31,6 +31,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           mkdir -p staging
           cp -r dist staging/dist
+          rm -f staging/dist/_redirects
           cat > staging/worker.mjs <<'EOF'
           export default {
             async fetch(request, env) {
