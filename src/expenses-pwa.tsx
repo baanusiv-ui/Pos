@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createCandidateBrowserClient } from '../supabase-runtime/browser.mjs';
 import { OwnerFinance } from './plugins/finance/OwnerFinance';
 import { registerPwa } from './pwa-register';
+import { apiUrl } from './lib/apiBase';
 import './supabase-candidate.css';
 
 type Client = ReturnType<typeof createCandidateBrowserClient>;
@@ -66,7 +67,7 @@ function ExpensesPwa({ client }: { client: Client }) {
       try {
         const t = await token();
         if (!t) return;
-        const r = await fetch('/api/candidate/session', { cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + t } });
+        const r = await fetch(apiUrl('/api/candidate/session'), { cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + t } });
         const v = (await r.json()) as Access;
         if (alive) setAccess(r.ok && v.ok ? v : { ok: false });
       } catch {
@@ -118,7 +119,7 @@ function ExpensesPwa({ client }: { client: Client }) {
       if (r.error) throw r.error;
       const aal2Token = r.data?.access_token ?? (await token());
       if (!aal2Token) throw Error('Session unavailable');
-      const res = await fetch('/api/candidate/session', { cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + aal2Token } });
+      const res = await fetch(apiUrl('/api/candidate/session'), { cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + aal2Token } });
       const v = (await res.json()) as Access;
       if (!res.ok || !v.ok) throw Error('Authorization failed');
       setFactor('');
@@ -172,7 +173,7 @@ registerPwa('/expenses');
 const root = createRoot(document.getElementById('root')!);
 void (async () => {
   try {
-    const response = await fetch('/api/candidate/config', { cache: 'no-store', credentials: 'omit' });
+    const response = await fetch(apiUrl('/api/candidate/config'), { cache: 'no-store', credentials: 'omit' });
     const cfg = await response.json();
     if (!response.ok) throw Error('Configuration unavailable');
     if(cfg.googleOwnerClientId){

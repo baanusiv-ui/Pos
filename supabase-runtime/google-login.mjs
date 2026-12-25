@@ -1,13 +1,14 @@
 // POS-only PKCE transition. Existing server authorization remains unchanged.
 // Never accept an arbitrary redirect target or an OAuth token from the URL.
-export function googleRedirect(origin){
+export function googleRedirect(origin,path='/supabase-candidate.html'){
  const url=new URL(origin);
  if(url.origin!==origin||!['https:','http:'].includes(url.protocol)||
     (url.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(url.hostname)))throw Error('Invalid POS origin');
- return url.origin+'/supabase-candidate.html';
+ const safePath=path==='/'||path==='/supabase-candidate.html'?path:'/supabase-candidate.html';
+ return url.origin+safePath;
 }
-export async function beginGoogleSignIn(client,origin){
- const r=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:googleRedirect(origin),queryParams:{prompt:'select_account'}}});
+export async function beginGoogleSignIn(client,origin,path='/supabase-candidate.html'){
+ const r=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:googleRedirect(origin,path),queryParams:{prompt:'select_account'}}});
  if(r.error)throw Error('Google sign-in unavailable');
 }
 export async function completeGoogleCallback(client,location,history,cleanQuery,enabled){

@@ -68,7 +68,7 @@ export function Receiving({close,ordersOnly=false}:{close:()=>void;ordersOnly?:b
     if(!qty)return [];
     const expiryDate=field('expires'+i);
     return [{ingredientId:item.ingredientId,qty,batchCode:field('batch'+i),...(expiryDate?{expiryDate}:{}),
-     netPaise:Math.round(qty*item.unitCostPaise),cgstPaise:Math.round(Number(field('cgst'+i))*100),sgstPaise:Math.round(Number(field('sgst'+i))*100),igstPaise:Math.round(Number(field('igst'+i))*100)}];
+     netPaise:Math.round(qty*item.unitCostPaise),cgstPaise:0,sgstPaise:0,igstPaise:0}];
    });
    const receipt={invoiceNumber:field('number'),invoiceDate:field('date'),taxTreatment:'NON_RECOVERABLE',
     invoiceTotalPaise:Math.round(Number(field('total'))*100),lines};
@@ -101,7 +101,7 @@ export function Receiving({close,ordersOnly=false}:{close:()=>void;ordersOnly?:b
  {!data.orders.length?<p>No outstanding approved orders.</p>:<select value={poId} disabled={busy} aria-label="Purchase order" onChange={e=>pick(e.target.value)}>
  <option value="">Select order</option>{data.orders.map(o=><option key={o.id} value={o.id}>{o.poNumber}</option>)}</select>}
  {po&&<form key={po.id} onSubmit={receive}>
- <p>Enter exact invoiced amounts. Leave taxes blank for untaxed items. Supplier tax is included in stock cost.</p>
+ <p>Enter exact invoiced amounts and quantities received.</p>
  <label>Invoice number<input name="number" required maxLength={100}/></label>
  <label>Invoice date<input name="date" type="date" required/></label>
  {po.items.map((item,i)=>{
@@ -109,7 +109,6 @@ export function Receiving({close,ordersOnly=false}:{close:()=>void;ordersOnly?:b
   if(left<=0)return null;
   return <fieldset key={item.ingredientId}><legend>{data.stock.find(s=>s.id===item.ingredientId)?.name} · {formatINR(item.unitCostPaise)} / {item.unit}</legend>
    <label>Quantity received (up to {left})<input name={'qty'+i} type="number" min="0" max={left} step="0.000001"/></label>
-   {['cgst','sgst','igst'].map(t=><label key={t}>{t.toUpperCase()} for this line (₹)<input name={t+i} type="number" min="0" step="0.01"/></label>)}
    <label>Batch code<input name={'batch'+i} maxLength={100}/></label>
    <label>Expiry date<input name={'expires'+i} type="date"/></label></fieldset>;
  })}

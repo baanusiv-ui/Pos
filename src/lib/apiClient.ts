@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase';
+
 let inMemoryBearerToken: string | null = null;
 let inMemoryTokenExpiresAt = 0;
 
@@ -35,7 +37,8 @@ export async function apiFetch(
   const mergedHeaders = getApiAuthHeaders(
     (init.headers as Record<string, string> | undefined) || undefined
   );
-  return fetch(input, {
+  const target = typeof input === 'string' && input.startsWith('/') ? apiUrl(input) : input;
+  return fetch(target, {
     ...init,
     headers: mergedHeaders,
   });
@@ -48,7 +51,7 @@ export async function establishApiSession(params: {
   branchId?: string;
 }, storeToken = true): Promise<{ ok: boolean; token?: string; role?: string; branchId?: string; expiresInSeconds?: number; error?: string }> {
   try {
-    const resp = await fetch('/api/auth/session', {
+    const resp = await fetch(apiUrl('/api/auth/session'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -13,6 +13,7 @@ import {ExpressCashier} from './ExpressCashier';
 import {toSavedLines,unitPrice} from './logic';
 import {checkoutQuoteFingerprint} from '../../engines/checkoutQuote';
 import {checkoutPricingProducts} from '../../engines/checkoutGstPolicy';
+import {apiUrl} from '../../lib/apiBase';
 import type {Language} from '../../types/domain';
 
 const registerMessages:Record<string,string>={
@@ -23,7 +24,7 @@ const registerMessages:Record<string,string>={
  REGISTER_ACCESS:'Register access denied. Sign in again or ask the owner to verify your role and outlet.',
  REGISTER_MEMBERSHIP:'Your staff record or outlet is inactive or does not match. Contact the owner.',
  REGISTER_SHIFT:'An existing shift requires manager review. Resume on the assigned account or ask an owner or manager to open Dashboard → Shifts.',
- REGISTER_POLICY:'Opening or GST evidence needs owner review.',
+ REGISTER_POLICY:'Opening verification needs owner review.',
  REGISTER_STOCK:'Stock reconciliation needs owner review.',
  REGISTER_PERMISSION:'The register service lacks database permissions. Contact the owner.',
  REGISTER_LOAD:'Register data could not be loaded. Retry or contact the owner.',
@@ -124,7 +125,7 @@ export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false
   const t=await token();
   signal?.throwIfAborted();
   if(!t)throw new RegisterFailure('Session expired. Sign in again.');
-  const r=await fetch('/api/candidate/cashier',{signal,method:'POST',cache:'no-store',credentials:'omit',
+  const r=await fetch(apiUrl('/api/candidate/cashier'),{signal,method:'POST',cache:'no-store',credentials:'omit',
    headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},
    body:JSON.stringify({op,input,shiftId:state?.activeShift?.id})});
   if(r.status===403){if(state?.sessionUser.role&&state.sessionUser.role!=='OWNER')logout();set(undefined);notify('Session expired. Sign in again.');}
@@ -257,7 +258,6 @@ export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false
  <h2>Opening setup checks</h2>
  <p>Owner register record: {openingChecks.ownerMirror?'Present':'Pending'}</p>
  <p>Active outlet: {openingChecks.outlet?'Present':'Pending'}</p>
- <p>Current unregistered GST evidence: {openingChecks.gstEvidence?'Present':'Pending'}</p>
  <p>Inventory baseline marker: {openingChecks.inventoryBaselinePresent?'Present':'Pending'}</p>
  <p>Available products: {openingChecks.sellableProducts}</p>
  <p>Products meeting recipe policy: {openingChecks.approvedLinkedRecipes}</p>

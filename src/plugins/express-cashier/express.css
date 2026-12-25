@@ -186,3 +186,12 @@
  .ops.owner-workspace>nav{display:none;max-height:60vh;overflow:auto;border-right:none;border-bottom:1px solid var(--line)}
  .ops.owner-workspace.nav-open>nav{display:flex}
 }
+
+/* 4:3 cashier displays (e.g. 1024x768, 800x600): keep all rows and footer actions crisp */
+@media(orientation:landscape) and (max-aspect-ratio:135/100){
+ .xc-register .xc-grid{gap:6px;padding:4px 8px 6px}
+ .xc-register .xc-tname{font-size:clamp(11px,1.7vw,18px);line-height:1.2}
+ .xc-register .xc-tile-meta{font-size:clamp(11px,2.2dvh,16px)}
+ .xc-register .xc-footer button{min-height:48px;font-size:.98em;padding:.25em .55em}
+ .xc-register .xc-total{font-size:1.45em}
+}

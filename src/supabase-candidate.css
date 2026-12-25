@@ -1,1 +1,22 @@
-:root{font-family:system-ui,sans-serif;background:#faf6f0;color:#231917}*{box-sizing:border-box}body{margin:0}body>#root>main.auth{width:min(100% - 2rem,680px);margin:2rem auto;background:#fff;padding:1.5rem;border:1px solid #e6ddd0;border-radius:16px}body>#root>main.auth form,body>#root>main.auth section{display:grid;gap:12px;margin:16px 0}body>#root>main.auth label{display:grid;gap:4px;font-weight:600}body>#root>main.auth input,body>#root>main.auth select,body>#root>main.auth button{font:inherit;min-height:44px;border:1px solid #a99d97;border-radius:8px;padding:8px 12px}body>#root>main.auth input,body>#root>main.auth select{width:100%;background:#fff;color:#231917}body>#root>main.auth button{background:#6b1d2f;color:white;cursor:pointer;margin:4px 0}body>#root>main.auth button:disabled{opacity:.55;cursor:not-allowed}body>#root>main.auth button:focus-visible,body>#root>main.auth input:focus-visible,body>#root>main.auth select:focus-visible{outline:3px solid #d18b31;outline-offset:2px}.notice{font-size:.9rem;color:#61534d}body>#root>main.auth img{max-width:220px;width:100%}body>#root>main.auth p{overflow-wrap:anywhere}
+:root{font-family:'Plus Jakarta Sans','Noto Sans Tamil',system-ui,sans-serif;background:#faf6f0;color:#231917}
+*{box-sizing:border-box}
+body{margin:0;background:#faf6f0;color:#231917}
+body>#root>main.auth{width:min(100% - 2rem,680px);margin:2rem auto;background:#fff;padding:1.5rem;border:1px solid #e6ddd0;border-radius:16px}
+.auth-brand{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #e6ddd0;margin-bottom:12px;flex-wrap:wrap}
+.auth-brand-id{display:flex;align-items:center;gap:12px;min-width:0}
+.auth-logo{width:40px;height:40px;border-radius:10px;object-fit:cover;border:1px solid #d99b26;flex:none}
+.auth-title{margin:0;font-family:'Playfair Display','Noto Sans Tamil',Georgia,serif;font-size:1.35rem;line-height:1.15;color:#6b1d2f}
+.auth-sub{margin:2px 0 0;font-size:.85rem;color:#61534d}
+body>#root>main.auth .auth-lang{min-height:40px;padding:6px 14px;background:#faf6f0;color:#6b1d2f;border:1px solid #6b1d2f;font-weight:600;margin:0;width:auto}
+.auth-google-slot{display:flex;justify-content:flex-start;margin:16px 0;min-height:44px}
+body>#root>main.auth form,body>#root>main.auth section{display:grid;gap:12px;margin:16px 0}
+body>#root>main.auth label{display:grid;gap:4px;font-weight:600}
+body>#root>main.auth input,body>#root>main.auth select,body>#root>main.auth button{font:inherit;min-height:44px;border:1px solid #a99d97;border-radius:8px;padding:8px 12px}
+body>#root>main.auth input,body>#root>main.auth select{width:100%;background:#fff;color:#231917}
+body>#root>main.auth button{background:#6b1d2f;color:white;cursor:pointer;margin:4px 0}
+body>#root>main.auth button:disabled{opacity:.55;cursor:not-allowed}
+body>#root>main.auth button:focus-visible,body>#root>main.auth input:focus-visible,body>#root>main.auth select:focus-visible{outline:3px solid #d18b31;outline-offset:2px}
+.notice{font-size:.9rem;color:#61534d}
+body>#root>main.auth img:not(.auth-logo){max-width:220px;width:100%}
+body>#root>main.auth p{overflow-wrap:anywhere}
+body>#root>main.auth code{overflow-wrap:anywhere;font-family:'JetBrains Mono',ui-monospace,monospace}

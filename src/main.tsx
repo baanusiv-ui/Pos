@@ -1,19 +1,5 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import {registerPwa} from './pwa-register';
+import {mountStandalonePos} from './standalonePosApp';
 
-import App from './App.tsx';
-import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { BusinessOSProvider } from './store/BusinessOSContext.tsx';
-import './index.css';
-
-
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <BusinessOSProvider>
-        <App />
-      </BusinessOSProvider>
-    </ErrorBoundary>
-  </StrictMode>
-);
+registerPwa('/');
+mountStandalonePos();

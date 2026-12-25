@@ -24,11 +24,10 @@ export function Purchasing({data,reload}:{data:Stock;reload:(s:Stock)=>void}){
  {manager&&<details><summary>Add supplier</summary>
  <form onSubmit={e=>{
   e.preventDefault();const f=new FormData(e.currentTarget);
-  void send({op:'supplier',name:f.get('supplier'),phone:f.get('phone'),gstin:f.get('gstin'),creditDays:Number(f.get('days'))},e.currentTarget);
+  void send({op:'supplier',name:f.get('supplier'),phone:f.get('phone'),gstin:'',creditDays:Number(f.get('days'))},e.currentTarget);
  }}>
  <label>Supplier name<input required name="supplier" maxLength={160}/></label>
  <label>Phone (optional)<input name="phone" type="tel"/></label>
- <label>GSTIN if registered<input name="gstin" maxLength={15}/></label>
  <label>Credit days<input required type="number" min="0" max="365" name="days"/></label>
  <button disabled={disabled}>Save supplier</button></form></details>}
  {!!data.suppliers?.length&&<details><summary>New purchase order</summary>

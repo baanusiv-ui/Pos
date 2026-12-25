@@ -11,11 +11,13 @@ import type {Stock} from './Receiving';
 import type {Product} from '../../types/domain';
 import type {MenuDisplay} from '../../services/menuDisplay';
 
+import {apiUrl} from '../../lib/apiBase';
+
 type Token=()=>Promise<string|null>;
 export async function adminRequest(token:Token,op:string,input?:unknown){
  const t=await token();
  if(!t)throw Error('Session expired');
- const r=await fetch('/api/candidate/owner-admin',{method:'POST',cache:'no-store',credentials:'omit',
+ const r=await fetch(apiUrl('/api/candidate/owner-admin'),{method:'POST',cache:'no-store',credentials:'omit',
   headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({op,input})});
  const v=await r.json();
  if(!r.ok||!v.ok){
@@ -68,13 +70,12 @@ export function OwnerAdmin({token,logout,module,navigate}:{token:Token;logout:()
     const form=e.currentTarget,values=new FormData(form);
     lock(true);tell('');
     try{
-     await command('purchase',{op:'supplier',revision:stock.revision,name:values.get('name'),phone:values.get('phone'),creditDays:Number(values.get('creditDays')),gstin:values.get('gstin')});
+     await command('purchase',{op:'supplier',revision:stock.revision,name:values.get('name'),phone:values.get('phone'),creditDays:Number(values.get('creditDays')),gstin:''});
      form.reset();setStock(await command('stock'));tell('Supplier saved.');
     }catch{tell('Save unconfirmed. Refresh suppliers before retrying.')}finally{lock(false)}
    }}>
     <label>Supplier name<input name="name" required maxLength={160}/></label>
     <label>Phone<input name="phone" type="tel"/></label>
-    <label>GSTIN<input name="gstin" maxLength={15}/></label>
     <label>Credit days<input name="creditDays" type="number" min={0} max={365} defaultValue={0} required/></label>
     <button disabled={busy}>Add supplier</button><button type="reset" disabled={busy}>Cancel</button>
    </form>{stock.suppliers.map(s=><p key={s.id}>{s.name}</p>)}</>}

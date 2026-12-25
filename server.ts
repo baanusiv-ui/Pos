@@ -32,9 +32,13 @@ import { validateFiveProductRecoveryPreview, validateProductCatalogue } from './
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+// The production bundle also runs in production mode when NODE_ENV is unset.
+const IS_PRODUCTION = process.env.NODE_ENV === 'production' || import.meta.url.endsWith('/server.mjs');
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  if (req.path.startsWith('/api/') || IS_PRODUCTION) {
+    res.setHeader('X-Frame-Options', 'DENY');
+  }
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
@@ -73,8 +77,6 @@ app.use(
 );
 
 const PORT = Number(process.env.PORT || 3000);
-// The production bundle also runs in production mode when NODE_ENV is unset.
-const IS_PRODUCTION = process.env.NODE_ENV === 'production' || import.meta.url.endsWith('/server.mjs');
 if (IS_PRODUCTION && (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST)) {
   throw new Error('Firebase emulators cannot be used by the production server.');
 }

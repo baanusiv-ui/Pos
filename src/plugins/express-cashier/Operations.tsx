@@ -18,6 +18,36 @@ import {formatINR as money} from '../../utils/formatters';
 import {summarize,type Summary,type FinanceRow} from '../../services/ownerFinanceModel';
 import {consolidateCashFlow} from '../../services/unifiedCashFlow';
 import {summarizePurchases} from '../../services/purchaseFinanceModel';
+import {apiUrl} from '../../lib/apiBase';
+
+const NAV_LABELS_TA: Record<string, string> = {
+ Dashboard: 'டாஷ்போர்டு',
+ Billing: 'பில்லிங்',
+ Cashier: 'காசாளர்',
+ Shifts: 'ஷிஃப்ட்',
+ 'Menu & Recipes': 'மெனு & சமையல்',
+ Menu: 'மெனு',
+ Ingredients: 'மூலப்பொருட்கள்',
+ 'Recipes / BOM': 'சமையல் / BOM',
+ 'Food costing': 'உணவு செலவு',
+ 'Recipe drafts': 'வரைவுகள்',
+ Inventory: 'சரக்கு',
+ Stock: 'இருப்பு',
+ FIFO: 'FIFO',
+ Purchases: 'கொள்முதல்',
+ Suppliers: 'விற்பனையாளர்கள்',
+ 'Purchase history': 'கொள்முதல் வரலாறு',
+ 'Record purchases': 'கொள்முதல் பதிவு',
+ Finance: 'நிதி',
+ 'Investments & Expenses': 'முதலீடு & செலவுகள்',
+ Accounts: 'கணக்குகள்',
+ Reports: 'அறிக்கைகள்',
+ Administration: 'நிர்வாகம்',
+ Staff: 'பணியாளர்கள்',
+ Settings: 'அமைப்புகள்',
+ 'Smart Data Entry': 'ஸ்மார்ட் உள்ளீடு',
+ Catalogue: 'பட்டியல்',
+};
 
 export type Overview={
  trialApproved?:boolean;version:string;issue:string;receiptWorker:boolean;exchangeWorker:boolean;held:number;bills:number;refunds:number;revenue:number;cost:number;
@@ -173,7 +203,7 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   if(owner)void (async()=>{
    const t=await token();
    if(!t||!valid)return;
-   const r=await fetch('/api/candidate/finance',{method:'POST',credentials:'omit',cache:'no-store',signal:abort.signal,
+   const r=await fetch(apiUrl('/api/candidate/finance'),{method:'POST',credentials:'omit',cache:'no-store',signal:abort.signal,
     headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({op:'list'})});
    const body=await r.json();
    if(valid&&r.ok&&body.ok){setFunds(summarize(body.result.rows));setManualRows(body.result.rows);}
@@ -213,13 +243,16 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
  const net=salesFlow&&!salesFlow.reviewRequired?salesFlow.flows.reduce((sum,row)=>sum+row.cashPaise+row.clearingPaise,0):null;
  if(readOnly&&owner&&['Finance','Investments & Expenses'].includes(tab))return ownerTools?
   <OwnerAdmin module="Finance" token={token} logout={os.logout} navigate={go}/>:<OwnerFinance readOnly token={token} logout={os.logout} openRegister={back}/>;
- if(readOnly)return <div className={`xc-root ops owner-workspace${mobileNavOpen?' nav-open':''}`}>
+  const ta=os.language==='ta';
+  const lbl=(text:string)=>ta?(NAV_LABELS_TA[text]??text):text;
+  if(readOnly)return <div className={`xc-root ops owner-workspace${mobileNavOpen?' nav-open':''}`} lang={os.language}>
   <header>
-   <button type="button" className="nav-toggle" aria-expanded={mobileNavOpen} aria-controls="owner-sidebar-nav" onClick={()=>setMobileNavOpen(v=>!v)}>Menu</button>
-   <strong>Paanagam · Valayapatty</strong>
-   {tab!=='Dashboard'&&<button type="button" onClick={back}>Back</button>}
-   <button type="button" onClick={()=>{bump(n=>n+1);void refresh()}}>Refresh</button>
-   <button type="button" onClick={os.logout}>Sign out</button>
+   <button type="button" className="nav-toggle" aria-expanded={mobileNavOpen} aria-controls="owner-sidebar-nav" onClick={()=>setMobileNavOpen(v=>!v)}>{ta?'மெனு':'Menu'}</button>
+   <strong>{ta?'பானகம் · வலையப்பட்டி':'Paanagam · Valayapatty'}</strong>
+   <button type="button" onClick={()=>os.setLanguage(ta?'en':'ta')}>{ta?'English':'தமிழ்'}</button>
+   {tab!=='Dashboard'&&<button type="button" onClick={back}>{ta?'பின்':'Back'}</button>}
+   <button type="button" onClick={()=>{bump(n=>n+1);void refresh()}}>{ta?'புதுப்பி':'Refresh'}</button>
+   <button type="button" onClick={os.logout}>{ta?'வெளியேறு':'Sign out'}</button>
   </header>
   <nav id="owner-sidebar-nav" aria-label="Owner modules">
    {ownerGroups.map(group=>{
@@ -229,17 +262,17 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
     if(single){
      const only=group.items[0];
      return <div key={group.id} className={`nav-group${isCurrentGroup?' active':''}`}>
-      <button type="button" className="nav-group-btn" aria-pressed={tab===only.key} aria-current={tab===only.key?'page':undefined} onClick={()=>go(only.key)}>{group.label}</button>
+      <button type="button" className="nav-group-btn" aria-pressed={tab===only.key} aria-current={tab===only.key?'page':undefined} onClick={()=>go(only.key)}>{lbl(group.label)}</button>
      </div>;
     }
     return <div key={group.id} className={`nav-group${isCurrentGroup?' active':''}`}>
      <button type="button" className="nav-group-btn" aria-expanded={isExpanded} onClick={()=>setOpenGroup(isExpanded?'':group.id)}>
-      <span>{group.label}</span>
+      <span>{lbl(group.label)}</span>
       <span className="nav-chevron" aria-hidden="true">{isExpanded?'▾':'▸'}</span>
      </button>
      {isExpanded&&<div className="nav-subitems">
       {group.items.map(item=>(
-       <button key={item.key} type="button" className="nav-subitem-btn" aria-pressed={tab===item.key} aria-current={tab===item.key?'page':undefined} onClick={()=>go(item.key)}>{item.label}</button>
+       <button key={item.key} type="button" className="nav-subitem-btn" aria-pressed={tab===item.key} aria-current={tab===item.key?'page':undefined} onClick={()=>go(item.key)}>{lbl(item.label)}</button>
       ))}
      </div>}
     </div>;
@@ -247,17 +280,17 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   </nav>
   <main key={tab}>
    <nav className="owner-breadcrumb" aria-label="Breadcrumb">
-    <button type="button" className="breadcrumb-link" onClick={back}>Dashboard</button>
+    <button type="button" className="breadcrumb-link" onClick={back}>{lbl('Dashboard')}</button>
     {activeGroup.id!=='dashboard'&&<>
      <span aria-hidden="true">/</span>
-     <span>{activeGroup.label}</span>
+     <span>{lbl(activeGroup.label)}</span>
     </>}
     {activeItem.key!=='Dashboard'&&<>
      <span aria-hidden="true">/</span>
-     <span aria-current="page">{activeItem.label}</span>
+     <span aria-current="page">{lbl(activeItem.label)}</span>
     </>}
    </nav>
-   <h2>Owner dashboard</h2><h3>{activeItem.key==='Dashboard'?'Dashboard':activeItem.label}</h3>
+   <h2>{ta?'உரிமையாளர் டாஷ்போர்டு':'Owner dashboard'}</h2><h3>{lbl(activeItem.key==='Dashboard'?'Dashboard':activeItem.label)}</h3>
   {['Menu','Ingredients','Recipes / BOM','Food costing','FIFO','Purchase history','Staff'].includes(tab)&&<label>Search {tab} <input type="search" value={search} onChange={e=>filter(e.target.value)}/></label>}
   {ownerTools&&owner&&tab==='Smart Data Entry'&&<><RegistrationQueuePaste token={token}/><SheetEntryPreview token={token} command={command}/></>}
   {ownerTools&&owner&&['Menu','Suppliers','Settings','Recipe drafts'].includes(tab)&&<OwnerAdmin key={tab+epoch} module={tab==='Menu'?'Catalogue':tab} navigate={go} token={token} logout={os.logout}/>}
@@ -292,7 +325,7 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   <p>Google owner accounts are separate. Register access remains on hold.</p>
   {!staff?<p>{staff===null?'Staff review unavailable':'Loading records…'}</p>:staff.length?
    staff.filter(s=>matches(s.name)).map((s,i)=><p key={i}>{s.name} · {s.role} · {s.active?'Active':'Inactive'}</p>):<p>No staff records.</p>}</section>}
- {['Cashier','Shifts'].includes(tab)&&(cashEnabled?<button onClick={register}>Open cash register</button>:<p>Cash register unavailable. Check release approval, GST, approved recipes and usable purchase lots.</p>)}
+ {['Cashier','Shifts'].includes(tab)&&(cashEnabled?<button onClick={register}>{ta?'காசாளர் திரையைத் திற':'Open cash register'}</button>:<p>{ta?'காசாளர் திரை கிடைக்கவில்லை. அனுமதி, சமையல் குறிப்புகள் மற்றும் கொள்முதல் இருப்பை சரிபார்க்கவும்.':'Cash register unavailable. Check release approval, approved recipes and usable purchase lots.'}</p>)}
  {tab==='Inventory'&&stock&&<><StockBalances stock={stock.stock} ta={os.language==='ta'}/>
    <h3>Latest 50 stock movements</h3>
    {moveError?'Movement history unavailable':moves?.map((m,i)=><p key={i}>{when(m.date)} · {stock.stock.find(s=>s.id===m.ingredient)?.name??m.ingredient} · {m.kind} · {m.quantity}</p>)}</>}
@@ -311,12 +344,13 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
  const tabs=owner?['Dashboard','Cashier','Shifts','Catalogue','Inventory','Purchases',...(os.inventoryImport?['Record purchases']:[]),'Finance','Reports','Staff','Settings']:['Dashboard','Cashier','Shifts','Inventory','Purchases','Reports'];
  const shortage=stock?.stock.filter(i=>i.quantity<=0);
  const consolidated=manualRows&&stock?.purchaseFinance&&stock?.commercialFinance?consolidateCashFlow(manualRows,stock.purchaseFinance,stock.commercialFinance):undefined;
- return <div className="xc-root ops">
- <header><strong>Paanagam · Valayapatty</strong>
- {tab!=='Dashboard'&&<button onClick={back}>Back to dashboard</button>}
- <button onClick={async()=>{if(await refresh())bump(n=>n+1)}}>Refresh</button><button onClick={os.logout}>Sign out</button></header>
- <nav aria-label="Outlet modules">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
- <main key={tab}><h2>{tab}</h2>
+ return <div className="xc-root ops" lang={os.language}>
+ <header><strong>{ta?'பானகம் · வலையப்பட்டி':'Paanagam · Valayapatty'}</strong>
+ <button type="button" onClick={()=>os.setLanguage(ta?'en':'ta')}>{ta?'English':'தமிழ்'}</button>
+ {tab!=='Dashboard'&&<button onClick={back}>{ta?'டாஷ்போர்டு':'Back to dashboard'}</button>}
+ <button onClick={async()=>{if(await refresh())bump(n=>n+1)}}>{ta?'புதுப்பி':'Refresh'}</button><button onClick={os.logout}>{ta?'வெளியேறு':'Sign out'}</button></header>
+ <nav aria-label="Outlet modules">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>go(t)}>{lbl(t)}</button>)}</nav>
+ <main key={tab}><h2>{lbl(tab)}</h2>
  {['Dashboard','Cashier','Shifts'].includes(tab)&&<section>
  <h3>{active?'Open shift · '+active.name:'No open shift'}</h3>
  {active&&<p>{when(active.opened)} · {data.bills} bills · {data.refunds} refunds</p>}

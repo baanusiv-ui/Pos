@@ -9,6 +9,7 @@ import {PurchaseFinancePanel} from './PurchaseFinancePanel';
 import {UnifiedCashFlowPanel} from './UnifiedCashFlowPanel';
 import type {CommercialFinance} from '../../services/unifiedCashFlow';
 import type {PurchaseFinanceRow} from '../../services/purchaseFinanceModel';
+import {apiUrl} from '../../lib/apiBase';
 
 const MESSAGES: Record<string, string> = {
   DUPLICATE_INVOICE: 'This supplier invoice number is already recorded. Reverse the earlier entry first if it was wrong.',
@@ -75,7 +76,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
     if(admin)return admin(op,input);
     const t = await token();
     if (!t) throw Object.assign(Error('session'), { code: 'FORBIDDEN' });
-    const r = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ op, input }) });
+    const r = await fetch(apiUrl(endpoint), { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ op, input }) });
     const body = await r.json().catch(() => ({}));
     if (r.status === 403 && endpoint==='/api/candidate/finance') logout();
     if (!r.ok || !body.ok) throw Object.assign(Error('rejected'), { code: body.code ?? 'UNAVAILABLE' });
@@ -202,7 +203,6 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
       {!isIn && <>
         <label>Description<input required maxLength={300} value={form.description} onChange={e => set('description', e.target.value)} /></label>
         <label>Supplier phone (optional)<input type="tel" maxLength={15} value={form.supplierPhone} onChange={e => set('supplierPhone', e.target.value)} /></label>
-        <label>Supplier GSTIN (optional)<input maxLength={15} autoCapitalize="characters" value={form.supplierGstin} onChange={e => set('supplierGstin', e.target.value)} /></label>
         <label>Invoice / bill number (optional)<input maxLength={64} value={form.invoiceRef} onChange={e => set('invoiceRef', e.target.value)} /></label>
       </>}
       {isIn && <label>Note (optional)<input maxLength={300} value={form.description} onChange={e => set('description', e.target.value)} /></label>}
