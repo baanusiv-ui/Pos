@@ -10,12 +10,11 @@ export const googleReason=(error,fallback)=>codes.has(error?.code)?error.code:fa
 export function createGoogleOwnerBrowser({client,fetcher=globalThis.fetch,now=()=>performance.now()/1000,apiBaseUrl='' }){
  if(typeof fetcher!=='function'||typeof client?.auth?.setSession!=='function')throw failure('SESSION_INSTALL');
  const base=typeof apiBaseUrl==='string'?apiBaseUrl.trim().replace(/\/+$/,''):'';
- const crossOrigin=Boolean(base&&typeof window!=='undefined'&&(()=>{try{return new URL(base).origin!==window.location.origin;}catch{return false;}})());
  let challenge=null,busy=false;
  async function post(op,body){
   let r,v;
   try{
-   r=await fetcher(base+'/api/candidate/google-owner/'+op,{method:'POST',credentials:crossOrigin?'include':'same-origin',cache:'no-store',
+   r=await fetcher(base+'/api/candidate/google-owner/'+op,{method:'POST',credentials:'include',cache:'no-store',
     redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    v=await r.json();
   }catch{throw failure('NETWORK');}

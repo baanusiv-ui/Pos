@@ -44,7 +44,7 @@ test('required mode, strict MFA and service errors retain original fail-closed b
 });
 test('browser sends only one challenge-bound credential and installs session through SDK',async()=>{
  const calls=[];let installed=0;const b=createGoogleOwnerBrowser({now:()=>now,client:{auth:{setSession:async v=>{installed++;assert.deepEqual(v,{access_token:'access.payload.sig',refresh_token:'fixture-refresh'});return {data:{session:{}}};}}},fetcher:async(url,opts)=>{calls.push({url,opts});return {ok:true,json:async()=>url.endsWith('challenge')?{ok:true,id,nonce,issuedAt:now,expiresAt:now+300}:{ok:true,accessToken:'access.payload.sig',refreshToken:'fixture-refresh'}};}});
- await assert.rejects(b.acceptCredential(credential));assert.deepEqual(await b.prepare(),{nonce});assert.deepEqual(await b.acceptCredential(credential),{ok:true});await assert.rejects(b.acceptCredential(credential));assert.equal(installed,1);assert.equal(calls[1].opts.credentials,'same-origin');assert.deepEqual(JSON.parse(calls[1].opts.body),{id,credential});assert.ok(!calls[1].url.includes('?'));
+ await assert.rejects(b.acceptCredential(credential));assert.deepEqual(await b.prepare(),{nonce});assert.deepEqual(await b.acceptCredential(credential),{ok:true});await assert.rejects(b.acceptCredential(credential));assert.equal(installed,1);assert.equal(calls[0].opts.credentials,'include');assert.equal(calls[1].opts.credentials,'include');assert.deepEqual(JSON.parse(calls[1].opts.body),{id,credential});assert.ok(!calls[1].url.includes('?'));
 });
 
 test('exact origins, mandatory Fetch Metadata and host-bound cookie proof',async()=>{

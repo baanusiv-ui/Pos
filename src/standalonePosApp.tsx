@@ -103,7 +103,7 @@ function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Cl
   void(async()=>{
    try{
     const t=await token();if(!t){if(alive)setMessage(expired);return;}
-    const r=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+t}});
+    const r=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'include',headers:{Authorization:'Bearer '+t}});
     const ct=r.headers.get('content-type')||'';
     const v=(ct.includes('application/json')?await r.json():{}) as Access;
     if(alive&&initial===generation.current&&!verifying.current){
@@ -170,7 +170,7 @@ function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Cl
   const setup=access?.ownerEnrollment===true;
   if((setup||(!ownerPreview&&access?.enroll))&&Array.isArray(totp)&&Array.isArray(all)){
    if(setup){
-    const response=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+current.access_token}});
+    const response=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'include',headers:{Authorization:'Bearer '+current.access_token}});
     if(response.status===401)throw new MfaFailure(expired);
     const permission=await response.json() as Access;
     if(response.status!==403||permission.ok!==false||permission.ownerEnrollment!==true)
@@ -206,7 +206,7 @@ function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Cl
    if(level.data?.currentLevel!=='aal2')throw new MfaFailure('AAL2 verification incomplete. Sign in again.');
    let res:Response,v:Access;
    try{
-    res=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+t}});
+    res=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'include',headers:{Authorization:'Bearer '+t}});
     v=await res.json();
    }catch{throw new MfaFailure('Outlet authorization service unavailable. Retry sign-in.');}
    if(attempt!==generation.current||res.status===401)throw new MfaFailure(expired);
@@ -291,7 +291,7 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
    const t=await token();
    if(attempt!==epoch.current)return;
    if(!t){setState('login');return;}
-   const r=await fetch(apiUrl('/api/candidate/session'),{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit'});
+   const r=await fetch(apiUrl('/api/candidate/session'),{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'include'});
    const a=await r.json();
    if(attempt!==epoch.current)return;
    if(!r.ok||a.ok!==true||a.authenticationMethod!=='google_session'||a.role!=='OWNER'||a.aal!=='aal1'||a.expressEnabled!==true){
