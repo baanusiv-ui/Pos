@@ -249,6 +249,21 @@ interface VerifiedSessionMeta {
   cashEnabled: boolean;
 }
 
+const ownerDayKey = 'paanagam-pos-google-owner-date-v1';
+const ownerStorageKey = 'paanagam-pos-google-owner-v1';
+const isProductionOwner = () => location.origin === 'https://pos.96degree.co.in';
+const currentIstDay = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+function productionOwnerStorage(): Storage {
+  if (!isProductionOwner()) return sessionStorage;
+  if (localStorage.getItem(ownerDayKey) !== currentIstDay()) {
+    for (const key of Object.keys(localStorage)) {
+      if (key === ownerStorageKey || key.startsWith(ownerStorageKey + '-')) localStorage.removeItem(key);
+    }
+    localStorage.removeItem(ownerDayKey);
+  }
+  return localStorage;
+}
+
 function GoogleOwnerApp({
   client,
   clientId,
@@ -267,6 +282,7 @@ function GoogleOwnerApp({
   const epoch = useRef(0);
 
   const token = useCallback(async () => {
+    if (isProductionOwner() && localStorage.getItem(ownerDayKey) !== currentIstDay()) return null;
     const r = await client.auth.getSession();
     return r.error ? null : r.data.session?.access_token ?? null;
   }, [client]);
@@ -279,6 +295,7 @@ function GoogleOwnerApp({
     identity()?.disableAutoSelect();
     try {
       const result = await client.auth.signOut({ scope: 'local' });
+      if (isProductionOwner()) localStorage.removeItem(ownerDayKey);
       setState(result.error ? 'error' : 'login');
     } catch {
       setState('error');
@@ -297,6 +314,10 @@ function GoogleOwnerApp({
   const verify = useCallback(async () => {
     const attempt = ++epoch.current;
     try {
+      if (isProductionOwner() && localStorage.getItem(ownerDayKey) !== currentIstDay()) {
+        await logout();
+        return;
+      }
       const sessionRes = await client.auth.getSession();
       const s = sessionRes.error ? null : sessionRes.data.session;
       const t = s?.access_token ?? null;
@@ -434,6 +455,7 @@ function GoogleOwnerApp({
             submitted = true;
             try {
               await broker.acceptCredential(result?.credential);
+              if (isProductionOwner()) localStorage.setItem(ownerDayKey, currentIstDay());
               if (active) await verify();
             } catch (error) {
               fail(googleReason(error, 'CALLBACK_INVALID'));
@@ -1028,7 +1050,7 @@ export function mountModernPos() {
         try {
           sessionStorage.setItem('pos-storage-check', '1');
           sessionStorage.removeItem('pos-storage-check');
-          client = createCandidateBrowserClient(cfg.publishableKey, sessionStorage, true);
+          client = createCandidateBrowserClient(cfg.publishableKey, productionOwnerStorage(), true);
         } catch {
           root.render(
             <BootErrorScreen
