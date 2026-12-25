@@ -1,0 +1,71 @@
+# Build and publish the POS container. Deploy only an explicitly approved candidate.
+# Never change live traffic, IAM grants or secret bindings. Dedicated candidate identity is explicit.
+substitutions:
+  _SERVICE_NAME: paanagam-pos
+  _REGION: asia-southeast1
+  # Reuse the existing POS project Docker repository; no new registry is required.
+  _REPOSITORY: cloud-run-source-deploy
+  # Legacy substitutions retained for existing trigger compatibility; consumed only as ignored environment fields.
+  _PAANAGAM_INTELLIGENCE_URL: ""
+  _PRODUCTION_APP_URL: ""
+  _DEPLOY_CANDIDATE: "false"
+  _TARGET_SERVICE: ""
+  _DEDICATED_RUNTIME: "false"
+
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "push"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID"
+
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    entrypoint: "bash"
+    env:
+      - "DEPLOY_CANDIDATE=${_DEPLOY_CANDIDATE}"
+      - "LEGACY_INTELLIGENCE_URL=${_PAANAGAM_INTELLIGENCE_URL}"
+      - "LEGACY_PRODUCTION_URL=${_PRODUCTION_APP_URL}"
+      - "TARGET_SERVICE=${_TARGET_SERVICE}"
+      - "DEDICATED_RUNTIME=${_DEDICATED_RUNTIME}"
+      - "TARGET_REGION=${_REGION}"
+      - "TARGET_PROJECT=$PROJECT_ID"
+      - "TARGET_IMAGE=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID"
+    args:
+      - "-c"
+      - |
+        set -euo pipefail
+        case "$$DEPLOY_CANDIDATE" in
+          false) echo "Build-only release: no Cloud Run deployment."; exit 0 ;;
+          true) ;;
+          *) echo "Invalid candidate deployment flag." >&2; exit 1 ;;
+        esac
+        # The existing POS service name is distinct from the artifact image name.
+        if [ "$$TARGET_PROJECT" != "cryptic-form-279508" ] || [ "$$TARGET_REGION" != "asia-southeast1" ] || [ "$$TARGET_SERVICE" != "paanagampos" ]; then
+          echo "Explicit approved existing POS service, project and region required." >&2
+          exit 1
+        fi
+        identity_args=()
+        case "$$DEDICATED_RUNTIME" in
+          false) ;;
+          true) identity_args+=(--service-account=paanagam-pos-runtime@cryptic-form-279508.iam.gserviceaccount.com) ;;
+          *) echo "Invalid dedicated runtime flag." >&2; exit 1 ;;
+        esac
+        gcloud run services describe "$$TARGET_SERVICE" --project="$$TARGET_PROJECT" --region="$$TARGET_REGION" --format='value(metadata.name)' >/dev/null
+        gcloud run deploy "$$TARGET_SERVICE" \
+          --image="$$TARGET_IMAGE" \
+          --project="$$TARGET_PROJECT" \
+          --region="$$TARGET_REGION" \
+          --platform=managed \
+          --no-traffic \
+          "$${identity_args[@]}" \
+          --quiet
+        echo "Candidate revision created without traffic. Complete the release gates separately."
+
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID"

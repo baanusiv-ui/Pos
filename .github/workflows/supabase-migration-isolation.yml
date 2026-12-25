@@ -1,0 +1,229 @@
+name: Supabase migration isolation checks
+on:
+  push:
+    branches: [main, migration/supabase-foundation, launch/pos-production-backend]
+  pull_request:
+    branches: [main, migration/supabase-foundation]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Candidate-only auth and staging tests
+        run: node --test tests/supabase-membership-guard.check.mjs tests/reviewed-firestore-snapshot.check.mjs tests/pos-staff-invitations.check.mjs tests/staff-role-mfa-sql.check.mjs
+      - name: Enforce zero-Firebase architecture
+        run: node scripts/check-zero-firebase.mjs
+      - name: Install locked POS dependencies
+        run: npm ci
+      - name: Install locked Supabase runtime dependencies
+        run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Google dashboard scope and release hold
+        run: node --import tsx --test tests/owner-dashboard-boundaries.check.mjs
+      - name: Bundle isolated server and check runtime imports
+        run: node scripts/build-isolated-pos.mjs
+      - name: Typecheck candidate source
+        run: npm run lint
+      - name: Test existing checkout engine through SQL rehearsal
+        run: npx --no-install vitest run src/__tests__/posSqlCheckoutRehearsal.test.ts src/__tests__/expressCashier.test.ts src/services/outletPurchasing.test.ts src/services/staffPermissions.test.ts src/services/zeroOpening.test.ts src/services/openingBook.test.ts src/services/ownerFinance.test.ts
+
+      - name: Launch controls and isolated integration contracts
+        run: |
+          node --import tsx --test tests/catalogue-images.check.mjs tests/checkout-diagnostics.check.mjs supabase-runtime/paytm.check.mjs desktop/ledger.check.mjs desktop/paytm-flow.check.mjs
+          npx --no-install vitest run src/__tests__/expressReceiptFallback.test.ts src/__tests__/posMenuUpdateTrigger.test.mjs
+      - name: Test POS user management HTTP endpoints
+        run: node --test tests/pos-user-management-router.check.mjs
+      - name: Official SDK runtime checks
+        run: node --test tests/supabase-runtime.check.mjs
+      - name: Build independent Supabase authentication candidate
+        run: npx --no-install vite build --config vite.supabase-candidate.config.ts
+      - name: Verify candidate excludes server-only runtime configuration
+        run: |
+          test -f dist-supabase-candidate/supabase-candidate.html
+          if grep -R -E 'POS_SUPABASE_AUTH_SECRET_KEY|POS_SUPABASE_DATABASE_URL|PBOS_SUPABASE_DATABASE_URL|SUPABASE_DATABASE_CA' dist-supabase-candidate; then exit 1; fi
+
+      - name: POS to PBOS restricted exchange contract
+        run: npx --no-install vitest run src/services/pos-pbos-exchange.test.ts
+
+      - name: SQL ledger to PBOS aggregate rehearsal
+        run: npx --no-install vitest run src/services/pos-sql-exchange-rehearsal.test.ts
+      - name: Controlled exchange tick and retry regression
+        run: npx --no-install vitest run src/services/pos-exchange-tick.test.ts
+
+  postgres-exchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: exchange-ci-fixture-only
+          POSTGRES_DB: paanagam_exchange_ci
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d paanagam_exchange_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Actual PostgreSQL exchange and isolation test
+        env:
+          POS_EXCHANGE_PG_TEST: '1'
+        run: npx --no-install vitest run src/services/pos-sql-exchange-rehearsal.test.ts
+      - name: Owner finance ledger SQL, RLS, audit and reversal tests (disposable database)
+        env:
+          NODE_ENV: test
+          POS_FINANCE_PG_TEST: '1'
+          POS_FINANCE_PG_URL: postgres://postgres:exchange-ci-fixture-only@127.0.0.1:54329/paanagam_exchange_ci
+        run: npx --no-install vitest run src/services/ownerFinancePg.test.ts
+      - name: Staff role-based MFA upgrade against PostgreSQL
+        env:
+          NODE_ENV: test
+          POS_STAFF_MFA_PG_TEST: '1'
+          POS_STAFF_MFA_PG_URL: postgres://postgres:exchange-ci-fixture-only@127.0.0.1:54329/paanagam_exchange_ci
+        run: npx --no-install vitest run src/services/staffRoleMfaPg.test.ts
+      - name: Check PWA manifests, icons and service worker
+        run: node --test tests/pwa-assets.check.mjs
+      - name: Owner finance mobile screen in Chrome against PostgreSQL
+        env:
+          NODE_ENV: test
+          POS_FINANCE_PG_TEST: '1'
+          POS_FINANCE_PG_URL: postgres://postgres:exchange-ci-fixture-only@127.0.0.1:54329/paanagam_exchange_ci
+        run: node --import tsx tests/finance-browser.check.mjs
+      - name: Chrome register, offline recovery and PBOS reconciliation
+        env:
+          NODE_ENV: test
+          POS_EXCHANGE_PG_TEST: '1'
+        run: node --import tsx tests/express-browser.check.mjs
+
+      - name: Verify pre-migration backup and restore on an empty database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp supabase-runtime/migrations/20261219_desktop_ledger_v1.sql "$PG_CONTAINER:/tmp/desktop.sql"
+          docker cp tests/desktop-restore.sh "$PG_CONTAINER:/tmp/restore.sh"
+          docker exec -e GITHUB_ACTIONS=true "$PG_CONTAINER" sh /tmp/restore.sh before
+      - name: Rehearse proposed ledger migration and terminal lifecycle on disposable PostgreSQL
+        env:
+          NODE_ENV: test
+          POS_EXCHANGE_PG_TEST: '1'
+        run: node --import tsx desktop/cloud.check.mjs
+      - name: Recover populated ledger and test restored privileges
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -e GITHUB_ACTIONS=true "$PG_CONTAINER" sh /tmp/restore.sh after
+
+  desktop-compatibility:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: node desktop/build.mjs
+        env:
+          DESKTOP_ACCEPTANCE_ORIGIN: https://acceptance.invalid
+      - run: npx --no-install vitest run src/__tests__/numpadEngine.test.ts
+      - name: SQLite and failure recovery
+        run: |
+          node --import tsx --test desktop/ledger.check.mjs | Tee-Object -FilePath tests.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package acceptance-only Windows x64 binaries
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: .\node_modules\.bin\electron-builder.cmd --win --x64 --publish never
+      - name: Launch packaged Electron
+        run: |
+          node desktop/smoke.mjs | Tee-Object -FilePath tests.txt -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Signed Paytm packaged IPC and disposable PostgreSQL
+        env:
+          NODE_ENV: test
+        run: |
+          $bin = (Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\bin'
+          $data = Join-Path $env:RUNNER_TEMP 'pos-fixture-db'
+          & "$bin\initdb.exe" -D $data -U postgres --auth=trust --encoding=UTF8 --locale=C
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$bin\pg_ctl.exe" -D $data -l "$env:RUNNER_TEMP\pos-fixture.log" -o "-h 127.0.0.1 -p 54329" -w start
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          try {
+            & "$bin\createdb.exe" -h 127.0.0.1 -p 54329 -U postgres pos_packaged_fixture
+            if ($LASTEXITCODE) { throw 'Fixture database creation failed' }
+            node --import tsx desktop/paytm-packaged.check.mjs
+            if ($LASTEXITCODE) { throw 'Packaged Paytm fixture failed' }
+          } finally {
+            & "$bin\pg_ctl.exe" -D $data -m fast -w stop
+          }
+
+      - name: Hash the tested acceptance installer
+        shell: pwsh
+        run: |
+          Set-Location desktop/release
+          $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath Paanagam-POS-Setup-x64.exe).Hash
+          "$hash  Paanagam-POS-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Write-Output "Setup SHA256 $hash"
+      - name: Publish tested acceptance installer only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Paanagam-POS-v0.2.4-Windows-x64-acceptance
+          path: |
+            desktop/release/Paanagam-POS-Setup-x64.exe
+            desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  google-owner-broker-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: google-broker-fixture-only
+          POSTGRES_DB: google_broker_fixture
+        ports:
+          - 54331:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d google_broker_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Disposable PostgreSQL Google owner broker authorization
+        env:
+          GOOGLE_BROKER_PG_FIXTURE: '1'
+        run: node --import tsx --test tests/google-*.check.mjs
