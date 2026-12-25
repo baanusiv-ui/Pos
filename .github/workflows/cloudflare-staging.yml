@@ -1,0 +1,50 @@
+name: POS Cloudflare staging
+on:
+  push:
+    branches: [release/cloudflare-staging]
+permissions:
+  contents: read
+concurrency:
+  group: pos-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Deploy isolated static staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          mkdir -p staging
+          cp -r dist staging/dist
+          cat > staging/worker.mjs <<'EOF'
+          export default {
+            async fetch(request, env) {
+              const url = new URL(request.url);
+              if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+                return Response.json({error:"STAGING_API_DISABLED"}, {status:503,headers:{"Cache-Control":"no-store"}});
+              }
+              if (!["GET","HEAD"].includes(request.method)) return new Response("Method not allowed",{status:405});
+              return env.ASSETS.fetch(request);
+            }
+          };
+          EOF
+          cat > staging/wrangler.json <<'EOF'
+          {"name":"paanagam-pos-staging","main":"worker.mjs","compatibility_date":"2026-12-25","workers_dev":true,"assets":{"directory":"./dist","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":true}}
+          EOF
+          cd staging
+          npx --yes wrangler@4 deploy --config wrangler.json
