@@ -164,7 +164,7 @@ function LiveOwnerActions({tab,children}:{tab:string;children:React.ReactNode}) 
   React.useEffect(()=>{setEditor(null)},[tab]);
   const allowed=live?.role==='OWNER' && live.ownerTools && !live.previewReadOnly;
   return <>{allowed && <div className="mb-4 flex flex-wrap gap-2">
-    <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':'Manage / Add / Edit'}</button>
+    <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':tab==='Purchases'?'New purchase':tab==='Finance'?'New entry':tab==='Suppliers'?'Add supplier':'Add / Edit'}</button>
   </div>}{allowed && editor ? <OwnerAdmin token={live.token} logout={live.logout} module={editor} navigate={next=>{if(next==='Dashboard'){setEditor(null);void live.refresh()}else setEditor(next)}} previewReadOnly={live.previewReadOnly} capabilities={live.capabilities}/> : children}</>;
 }
 
@@ -198,7 +198,7 @@ function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactN
     case 'production':
       return <LiveProductionView />;
     case 'procurement':
-      return <LiveOwnerActions tab="Inventory"><LivePurchasesView /></LiveOwnerActions>;
+      return <LiveOwnerActions tab="Purchases"><LivePurchasesView /></LiveOwnerActions>;
     case 'suppliers':
       return <LiveOwnerActions tab="Suppliers"><LiveSuppliersView /></LiveOwnerActions>;
     case 'daily_expenses':
