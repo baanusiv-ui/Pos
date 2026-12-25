@@ -118,7 +118,8 @@ export type RecipeCostingInput = {
 };
 
 export type RecipeCostingItem = {
-  recipeId: string;
+  recipeId: string | null;
+  bomLinked?: boolean;
   productId: string;
   name: string;
   targetType: 'FINISHED_PRODUCT' | 'SEMI_FINISHED';
