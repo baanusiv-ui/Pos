@@ -164,7 +164,7 @@ function LiveOwnerActions({tab,children}:{tab:string;children:React.ReactNode}) 
   React.useEffect(()=>{setEditor(null)},[tab]);
   const allowed=live?.role==='OWNER' && live.ownerTools && !live.previewReadOnly;
   return <>{allowed && <div className="mb-4 flex flex-wrap gap-2">
-    <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':tab==='Purchases'?'New purchase':tab==='Finance'?'New entry':tab==='Suppliers'?'Add supplier':'Add / Edit'}</button>
+    <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':tab==='Purchases'?'New purchase':['Finance','Daily expense','Petty cash','Capital investment'].includes(tab)?'New entry':tab==='Suppliers'?'Add supplier':'Add / Edit'}</button>
   </div>}{allowed && editor ? <OwnerAdmin token={live.token} logout={live.logout} module={editor} navigate={next=>{if(next==='Dashboard'){setEditor(null);void live.refresh()}else setEditor(next)}} previewReadOnly={live.previewReadOnly} capabilities={live.capabilities}/> : children}</>;
 }
 
@@ -202,11 +202,11 @@ function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactN
     case 'suppliers':
       return <LiveOwnerActions tab="Suppliers"><LiveSuppliersView /></LiveOwnerActions>;
     case 'daily_expenses':
-      return <LiveOwnerActions tab="Finance"><LiveFinanceView title="Daily Expenses" filterType="EXPENSE" /></LiveOwnerActions>;
+      return <LiveOwnerActions tab="Daily expense"><LiveFinanceView title="Daily Expenses" filterType="EXPENSE" /></LiveOwnerActions>;
     case 'petty_cash':
-      return <LiveOwnerActions tab="Finance"><LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" /></LiveOwnerActions>;
+      return <LiveOwnerActions tab="Petty cash"><LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" /></LiveOwnerActions>;
     case 'investment_assets':
-      return <LiveOwnerActions tab="Finance"><LiveFinanceView title="Capital Investments" filterType="INVESTMENT" /></LiveOwnerActions>;
+      return <LiveOwnerActions tab="Capital investment"><LiveFinanceView title="Capital Investments" filterType="INVESTMENT" /></LiveOwnerActions>;
     case 'finance_accounting':
     case 'bank_reconciliation':
       return <LiveOwnerActions tab="Finance"><LiveFinanceView /></LiveOwnerActions>;
