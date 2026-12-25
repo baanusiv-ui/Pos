@@ -57,7 +57,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
   return ()=>{active=false};
  },[tab,command]);
  const back=()=>select(module?'Dashboard':'Catalogue');
- if(tab==='Finance')return <OwnerFinance readOnly={previewReadOnly} admin={finance} token={token} logout={logout} openRegister={back}/>;
+ if(['Finance','Daily expense','Petty cash','Capital investment'].includes(tab))return <OwnerFinance key={tab} initialEntryType={tab==='Daily expense'?'DAILY':tab==='Petty cash'?'PETTY_CASH':tab==='Capital investment'?'OWNER_CAPITAL':undefined} readOnly={previewReadOnly} admin={finance} token={token} logout={logout} openRegister={back}/>;
  return <div className={module?"owner-editor":"xc-root ops"}>{!module&&<>
   <header><strong>Owner administration · Valayapatty</strong><button onClick={logout}>Sign out</button></header>
   <nav style={{display:'flex',flexWrap:'wrap',gap:8,overflow:'visible'}}>{['Catalogue','Recipe drafts','Inventory','Purchases','Suppliers','Staff','Finance','Settings'].map(t=>
