@@ -7,7 +7,19 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createCandidateBrowserClient} from '../supabase-runtime/browser.mjs';
 import {beginGoogleSignIn,completeGoogleCallback} from '../supabase-runtime/google-login.mjs';
-import {API_BASE_URL,apiUrl} from './lib/apiBase';
+import {
+ API_BASE_URL,
+ APPROVED_POS_ORIGINS,
+ BackendConnectionError,
+ CONFIGURED_VITE_API_BASE_URL,
+ apiUrl,
+ currentOrigin,
+ describeApiTarget,
+ describeGoogleOwnerError,
+ describeSessionHttpError,
+ fetchCandidateConfig,
+ type ConnectionFailure,
+} from './lib/apiBase';
 import brandLogo from './assets/images/paanagam_brand_logo_1795600408911.jpg';
 import type {Language} from './types/domain';
 import './supabase-candidate.css';
@@ -92,9 +104,21 @@ function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Cl
    try{
     const t=await token();if(!t){if(alive)setMessage(expired);return;}
     const r=await fetch(apiUrl('/api/candidate/session'),{cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+t}});
-    const v=await r.json() as Access;
-    if(alive&&initial===generation.current&&!verifying.current)setAccess(r.ok&&v.ok&&(!ownerPreview||(v.role==='OWNER'&&v.aal==='aal2'))?v:{ok:false,ownerEnrollment:r.status===403&&v.ok===false&&v.ownerEnrollment===true,enroll:v.enroll,pending:v.pending});
-   }catch{if(alive&&initial===generation.current)setAccess({ok:false});}
+    const ct=r.headers.get('content-type')||'';
+    const v=(ct.includes('application/json')?await r.json():{}) as Access;
+    if(alive&&initial===generation.current&&!verifying.current){
+     if(r.ok&&v.ok&&(!ownerPreview||(v.role==='OWNER'&&v.aal==='aal2'))){setAccess(v);setMessage('');}
+     else{
+      setAccess({ok:false,ownerEnrollment:r.status===403&&v.ok===false&&v.ownerEnrollment===true,enroll:v.enroll,pending:v.pending});
+      if(!v.ownerEnrollment&&!v.pending&&!r.ok)setMessage(describeSessionHttpError(r.status,ta));
+     }
+    }
+   }catch{
+    if(alive&&initial===generation.current){
+     setAccess({ok:false});
+     setMessage(ta?'அமர்வு சரிபார்ப்பு சேவையைத் தொடர்புகொள்ள முடியவில்லை (CORS/Network).':'Could not reach /api/candidate/session (network or CORS error).');
+    }
+   }
   })();
   return()=>{alive=false;};
  },[signed,revision,token,ownerPreview]);
@@ -285,7 +309,12 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
    enableCash(a.cashRelease===true);
    enableTools(a.ownerTools===true);
    setState('dashboard');
-  }catch{if(attempt===epoch.current)setState('error');}
+  }catch(err){
+   if(attempt===epoch.current){
+    setReason(err instanceof TypeError?'NETWORK':'SESSION_CHECK');
+    setState('error');
+   }
+  }
  },[token,logout]);
 
  useEffect(()=>{
@@ -349,20 +378,82 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
   <p className="notice">{ta?'அங்கீகரிக்கப்பட்ட Google கணக்கைப் பயன்படுத்தி உள்நுழையவும்.':'Sign in with your approved Google account. Server-side authorization applies.'}</p>
   {state==='login'&&<div ref={target} className="auth-google-slot" aria-label="Continue with Google"/>}
   {state==='checking'&&<p role="status">{ta?'அணுகலைச் சரிபார்க்கிறது…':'Checking access…'}</p>}
-  {state==='error'&&<><p role="alert">{ta?`Google உள்நுழைவு முடியவில்லை (${reason}). மீண்டும் முயற்சிக்கவும்.`:`Google sign-in could not finish (${reason}). ${reason==='COOKIE_MISSING'?'Allow cookies for this site and retry.':reason==='RATE_LIMIT'?'Wait one minute before retrying.':'Retry with an approved owner account.'}`}</p><button onClick={logout}>{ta?'மீண்டும் முயற்சி':'Retry'}</button></>}
+  {state==='error'&&(()=>{
+   const info=describeGoogleOwnerError(reason,ta);
+   return <div className="auth-error-box" role="alert">
+    <p className="auth-error-title">{ta?'Google உரிமையாளர் உள்நுழைவு பிழை':'Google Owner sign-in error'} ({reason})</p>
+    <p className="auth-error-detail">{info.message}</p>
+    <dl className="auth-diag">
+     <div><dt>{ta?'தற்போதைய முகவரி':'Preview origin'}:</dt><dd>{currentOrigin()}</dd></div>
+     <div><dt>{ta?'பின்புற முகவரி':'Backend target'}:</dt><dd>{describeApiTarget()}</dd></div>
+     <div><dt>VITE_API_BASE_URL:</dt><dd>{CONFIGURED_VITE_API_BASE_URL}</dd></div>
+    </dl>
+    {info.showApprovedOrigins&&<div className="auth-links">
+     {APPROVED_POS_ORIGINS.map(url=><a key={url} href={url} rel="noopener">{ta?'திற: ':'Open '}{url.replace('https://','')}</a>)}
+    </div>}
+    <button type="button" onClick={logout}>{ta?'மீண்டும் முயற்சி':'Retry'}</button>
+   </div>;
+  })()}
+ </main>;
+}
+
+function BootErrorView({failure}:{failure:ConnectionFailure}){
+ const [language,setLanguage]=useState<Language>('en');
+ const ta=language==='ta';
+ return <main className="auth" lang={language}>
+  <BrandBar language={language} setLanguage={setLanguage} subtitle={ta?'வலையப்பட்டி · பானகம் கஃபே':'Valayapatty · Paanagam Café'}/>
+  <div className="auth-error-box" role="alert">
+   <p className="auth-error-title">{ta?failure.titleTa:failure.titleEn} ({failure.code})</p>
+   <p className="auth-error-detail">{ta?failure.detailTa:failure.detailEn}</p>
+   <dl className="auth-diag">
+    <div><dt>{ta?'தற்போதைய முகவரி':'Origin'}:</dt><dd>{failure.origin}</dd></div>
+    <div><dt>{ta?'முனைப்புள்ளி':'Endpoint'}:</dt><dd>{failure.endpoint}</dd></div>
+    <div><dt>{ta?'பின்புற முகவரி':'Backend target'}:</dt><dd>{failure.target}</dd></div>
+    <div><dt>VITE_API_BASE_URL:</dt><dd>{CONFIGURED_VITE_API_BASE_URL}</dd></div>
+    {failure.httpStatus!==undefined&&<div><dt>HTTP Status:</dt><dd>{failure.httpStatus}</dd></div>}
+   </dl>
+   <div className="auth-links">
+    {APPROVED_POS_ORIGINS.map(url=><a key={url} href={url} rel="noopener">{ta?'திற: ':'Open '}{url.replace('https://','')}</a>)}
+   </div>
+  </div>
+  <button type="button" onClick={()=>location.reload()}>{ta?'மீண்டும் முயற்சி':'Retry'}</button>
  </main>;
 }
 
 export function mountStandalonePos(){
  const root=createRoot(document.getElementById('root')!);
+ const renderBoot=(slow:boolean)=>root.render(
+  <main className="auth">
+   <div className="auth-brand">
+    <div className="auth-brand-id">
+     <img src={brandLogo} alt="Paanagam Café" width={40} height={40} className="auth-logo"/>
+     <div>
+      <h1 className="auth-title">Paanagam POS</h1>
+      <p className="auth-sub">பானகம் · Valayapatty</p>
+     </div>
+    </div>
+   </div>
+   <p role="status">{slow?'Backend is taking longer than usual (Render service may be waking up)…':'Connecting to Paanagam authentication backend…'}</p>
+  </main>
+ );
+ renderBoot(false);
  void(async()=>{
   try{
-   const response=await fetch(apiUrl('/api/candidate/config'),{cache:'no-store',credentials:'omit'});
-   const cfg=await response.json();
-   if(!response.ok)throw Error('Configuration unavailable');
+   const cfg=await fetchCandidateConfig(()=>renderBoot(true));
    if(cfg.ownerPreview===true)showOwnerPreview(!cfg.googleOwnerClientId);
    if(cfg.googleOwnerClientId){
-    if(cfg.ownerPreview!==true||("paanagamTerminal" in window))throw Error();
+    if(cfg.ownerPreview!==true||("paanagamTerminal" in window)){
+     throw new BackendConnectionError({
+      code:'INVALID_CONFIG',
+      titleEn:'Unsupported owner preview runtime',
+      titleTa:'ஆதரிக்கப்படாத உரிமையாளர் முன்னோட்ட சூழல்',
+      detailEn:'Google Owner preview requires ownerPreview=true in /api/candidate/config and a standard browser window.',
+      detailTa:'Google உரிமையாளர் உள்நுழைவுக்கு ownerPreview=true மற்றும் சாதாரண உலாவி தேவை.',
+      endpoint:apiUrl('/api/candidate/config'),
+      target:describeApiTarget(),
+      origin:currentOrigin(),
+     });
+    }
     let client:Client;
     try{
      sessionStorage.setItem('pos-storage-check','1');
@@ -378,22 +469,18 @@ export function mountStandalonePos(){
    const storage=privateBrowserStorage(cfg.ownerPreview===true);
    const client=createCandidateBrowserClient(cfg.publishableKey,storage);
    root.render(<CandidateAuth ownerPreview={cfg.ownerPreview===true} client={client} googlePreview={cfg.googleLoginPreview===true} remembered={storage!==sessionStorage}/>);
-  }catch{
-   root.render(
-    <main className="auth">
-     <div className="auth-brand">
-      <div className="auth-brand-id">
-       <img src={brandLogo} alt="Paanagam Café" width={40} height={40} className="auth-logo"/>
-       <div>
-        <h1 className="auth-title">Paanagam POS</h1>
-        <p className="auth-sub">பானகம் · Valayapatty</p>
-       </div>
-      </div>
-     </div>
-     <p role="alert">Backend authentication service is unavailable. Verify <code>VITE_API_BASE_URL</code> and backend CORS configuration for this origin.</p>
-     <button type="button" onClick={()=>location.reload()}>Retry / மீண்டும் முயற்சி</button>
-    </main>
-   );
+  }catch(err){
+   const failure:ConnectionFailure=err instanceof BackendConnectionError?err.failure:{
+    code:'CORS_OR_NETWORK',
+    titleEn:'Backend authentication connection failed',
+    titleTa:'பின்புற அங்கீகார இணைப்பு தோல்வியடைந்தது',
+    detailEn:err instanceof Error?err.message:'Unknown connection error.',
+    detailTa:'தெரியாத இணைப்புப் பிழை.',
+    endpoint:apiUrl('/api/candidate/config'),
+    target:describeApiTarget(),
+    origin:currentOrigin(),
+   };
+   root.render(<BootErrorView failure={failure}/>);
   }
  })();
 }

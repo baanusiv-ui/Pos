@@ -20,3 +20,13 @@ body>#root>main.auth button:focus-visible,body>#root>main.auth input:focus-visib
 body>#root>main.auth img:not(.auth-logo){max-width:220px;width:100%}
 body>#root>main.auth p{overflow-wrap:anywhere}
 body>#root>main.auth code{overflow-wrap:anywhere;font-family:'JetBrains Mono',ui-monospace,monospace}
+.auth-error-box{background:#fdf3f4;border:1px solid #d7a1aa;border-radius:10px;padding:12px 14px;margin:12px 0;color:#4f1421}
+.auth-error-title{margin:0 0 6px;font-weight:700;font-size:.98rem;color:#6b1d2f}
+.auth-error-detail{margin:0 0 8px;font-size:.9rem;line-height:1.45}
+.auth-diag{margin:8px 0 0;padding:8px 10px;background:#fff;border:1px solid #e6ddd0;border-radius:8px;font-size:.78rem;display:grid;gap:4px}
+.auth-diag div{display:flex;flex-wrap:wrap;gap:6px}
+.auth-diag dt{font-weight:600;color:#61534d}
+.auth-diag dd{margin:0;overflow-wrap:anywhere;font-family:'JetBrains Mono',ui-monospace,monospace;color:#231917}
+.auth-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.auth-links a{display:inline-flex;align-items:center;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid #6b1d2f;color:#6b1d2f;background:#fff;text-decoration:none;font-size:.85rem;font-weight:600}
+.auth-links a:hover{background:#faf6f0}

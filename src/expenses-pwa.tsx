@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createCandidateBrowserClient } from '../supabase-runtime/browser.mjs';
 import { OwnerFinance } from './plugins/finance/OwnerFinance';
 import { registerPwa } from './pwa-register';
-import { apiUrl } from './lib/apiBase';
+import { BackendConnectionError, apiUrl, fetchCandidateConfig } from './lib/apiBase';
 import './supabase-candidate.css';
 
 type Client = ReturnType<typeof createCandidateBrowserClient>;
@@ -173,9 +173,7 @@ registerPwa('/expenses');
 const root = createRoot(document.getElementById('root')!);
 void (async () => {
   try {
-    const response = await fetch(apiUrl('/api/candidate/config'), { cache: 'no-store', credentials: 'omit' });
-    const cfg = await response.json();
-    if (!response.ok) throw Error('Configuration unavailable');
+    const cfg = await fetchCandidateConfig();
     if(cfg.googleOwnerClientId){
       root.render(<main className="auth"><h1>Expenses unavailable in owner preview</h1><a href="/supabase-candidate.html">Owner dashboard</a></main>);
       return;
@@ -183,7 +181,8 @@ void (async () => {
     if(cfg.ownerPreview===true) showOwnerPreview();
     const client = createCandidateBrowserClient(cfg.publishableKey, sessionStorage);
     root.render(<ExpensesPwa client={client} />);
-  } catch {
-    root.render(<main className="auth"><h1>Paanagam Investments &amp; Expenses</h1><p>Service unavailable.</p></main>);
+  } catch (err) {
+    const detail = err instanceof BackendConnectionError ? `${err.failure.titleEn} (${err.failure.code}): ${err.failure.detailEn}` : 'Unable to connect to Paanagam backend.';
+    root.render(<main className="auth"><h1>Paanagam Investments &amp; Expenses</h1><div className="auth-error-box" role="alert"><p className="auth-error-detail">{detail}</p></div><button type="button" onClick={() => location.reload()}>Retry</button></main>);
   }
 })();
