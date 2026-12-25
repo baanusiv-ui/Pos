@@ -40,11 +40,30 @@ jobs:
       - name: TypeScript validation
         run: npm run lint
 
-      - name: Regression tests
-        run: npm test
+      - name: Frontend regression tests
+        run: npm run test:frontend
 
       - name: Production build
         run: npm run build
 
       - name: Whitespace validation
         run: git diff --check HEAD^ HEAD
+
+  backend-sql-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Backend-only SQL rehearsal suites (preserved verbatim)
+        run: npm run test:backend-rehearsal

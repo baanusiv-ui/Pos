@@ -28,10 +28,23 @@ jobs:
         run: node --test tests/cloudbuild-candidate.check.mjs
       - name: Check Cloudflare proxy in isolation
         run: node --test tests/cloudflare-pages.check.mjs
-      - run: npm test
+      - run: npm run test:frontend
       - run: npm run build
       - name: Scan browser assets for private credentials
         run: node scripts/check-public-artifacts.mjs dist/assets
+
+  backend-sql-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - name: Backend-only SQL rehearsal suites (preserved verbatim)
+        run: npm run test:backend-rehearsal
 
   container-artifact:
     runs-on: ubuntu-latest

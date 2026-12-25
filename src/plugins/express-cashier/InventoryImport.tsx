@@ -185,6 +185,57 @@ export function InventoryImport({
                     </label>
                     );
                   }
+                  const isWaterRow = purchase && (row[4] === 'ing_water');
+                  if (purchase && field === 'purchase_unit') {
+                    const selectedMaster = data.master.find((m: any) => m.id === row[4]);
+                    const baseStorage = (selectedMaster?.storageUnit || selectedMaster?.unit || '').toLowerCase();
+                    const unitOptions = isWaterRow
+                      ? [
+                          { value: 'can20', label: '20 L can (can20 → 20,000 ml)' },
+                          { value: 'l', label: 'L (1,000 ml)' },
+                          { value: 'ml', label: 'ml' },
+                        ]
+                      : baseStorage === 'ml' || baseStorage === 'l'
+                        ? [
+                            { value: 'l', label: 'L' },
+                            { value: 'ml', label: 'ml' },
+                          ]
+                        : baseStorage === 'g' || baseStorage === 'kg'
+                          ? [
+                              { value: 'kg', label: 'kg' },
+                              { value: 'g', label: 'g' },
+                            ]
+                          : baseStorage === 'nos'
+                            ? [{ value: 'nos', label: 'nos' }]
+                            : [
+                                { value: 'g', label: 'g' },
+                                { value: 'kg', label: 'kg' },
+                                { value: 'ml', label: 'ml' },
+                                { value: 'l', label: 'L' },
+                                { value: 'nos', label: 'nos' },
+                              ];
+                    return (
+                      <label key={field}>purchase unit
+                        <select
+                          value={row[j]}
+                          onChange={e => {
+                            const next = rows.map(r => [...r]);
+                            next[i][j] = e.target.value;
+                            next[i][9] = '';
+                            update(next);
+                          }}
+                        >
+                          <option value="">Choose unit…</option>
+                          {row[j] && !unitOptions.some(u => u.value.toLowerCase() === row[j].toLowerCase()) && (
+                            <option value={row[j]}>{row[j]}</option>
+                          )}
+                          {unitOptions.map(u => (
+                            <option key={u.value} value={u.value}>{u.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  }
                   const options =
                     field === 'payment_method'
                       ? ['CASH', 'UPI', 'BANK', 'CREDIT']
@@ -342,7 +393,7 @@ export function InventoryImport({
                   })}
                   <p>Retained outside this list · {roster.retained.map(m=>m.name).join(', ')||'None'}</p>
                 </details>}
-                <details><summary>Excel template and units</summary><p>Leave the {master ? 'Purchases' : 'Ingredients'} sheet empty. Units: g, kg, ml, L or nos.</p>
+                <details><summary>Excel template and units</summary><p>Leave the {master ? 'Purchases' : 'Ingredients'} sheet empty. Units: g, kg, ml, L or nos. For registered water (<code>ing_water</code>), purchase unit <code>can20</code> (20-litre can) converts to 20,000 ml on the backend.</p>
                 {draft[other].length > 0 && <p>{draft[other].length} pending rows in {master ? purchaseTab : masterTab}.</p>}
                 <button onClick={download}>Download Excel template</button></details>
                 {!preview && <input
@@ -383,10 +434,13 @@ export function InventoryImport({
                 {master && draft.ingredients.length > 0 && !preview && (
                   <p role="status"><strong>{draft.ingredients.length} draft rows · not posted</strong> · {draft.ingredients.length - review.length} to validate · {review.length} excluded</p>
                 )}
-                {!preview && draft[active].length > 0 && (
+                {!preview && draft[active].length > 0 && !previewOnly && (
                   <button className="xc-primary" onClick={() => submit()}>
-                    {master || previewOnly ? 'Validate and preview' : 'Save purchase'}
+                    {master ? 'Validate and preview' : 'Save purchase'}
                   </button>
+                )}
+                {!preview && draft[active].length > 0 && previewOnly && (
+                  <p role="status">Read-only preview — validation and saving require an authorized production session.</p>
                 )}
                 {preview && (
                   <article>

@@ -106,11 +106,22 @@ export function describeApiTarget(): string {
   return currentOrigin() || DEFAULT_RENDER_BACKEND_URL;
 }
 
+export type ServerCapabilities = {
+  googleOnly: boolean;
+  cashRelease: boolean;
+  purchaseAmendmentEnabled: boolean;
+  websiteMenuSyncEnabled: boolean;
+  metaReceiptsEnabled: boolean;
+  pbosExchangeEnabled: boolean;
+};
+
 export type CandidateConfig = {
   ownerPreview?: boolean;
   publishableKey: string;
   googleOwnerClientId?: string;
   googleLoginPreview?: boolean;
+  previewAuthEnabled?: boolean;
+  capabilities?: ServerCapabilities;
 };
 
 export type ConnectionFailure = {

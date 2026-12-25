@@ -9,7 +9,7 @@ import {Dialog} from './dialogs';
 
 type Summary={review?:ReturnType<typeof import('../../services/masterReview').reviewMasters>;hasBaseline:boolean;freshOpening?:FreshOpeningSummary;preparedAvailable?:boolean;book?:Book;links?:{id:string;bom?:{id:string;version:number;hash:string}}[];ingredients:{id:string;name:string;unit:string}[];staff:{name:string;role:string;active:boolean}[]};
 export type Manage=(op:string,input?:unknown)=>Promise<any>;
-export function OpeningCatalogue({command,close,openExpenses,openInventory,admin=false}:{admin?:boolean;command:Manage;openInventory?:()=>void;close:()=>void;openExpenses?:()=>void}){
+export function OpeningCatalogue({command,close,openExpenses,openInventory,admin=false,readOnly=false}:{admin?:boolean;readOnly?:boolean;command:Manage;openInventory?:()=>void;close:()=>void;openExpenses?:()=>void}){
  const [data,set]=useState<Summary>();
  const [unavailable,failed]=useState(false);
  const [query,search]=useState('');
@@ -42,7 +42,7 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
   return ()=>{generation.current++;stop?.();};
  },[tab]);
  async function save(input:unknown){
-  if(busy||!window.confirm('Approve this catalogue change for the current outlet?'))return;
+  if(busy||readOnly||!window.confirm('Approve this catalogue change for the current outlet?'))return;
   lock(true);
   try{const result=await command('editCatalogue',input);await load();report(admin?'Saved for this outlet. Refresh open registers before checkout.':result?.websiteSync==='refreshed'?'Saved. Website menu refresh acknowledged. Reopen the register to refresh other terminals.':'Saved. Website refresh not confirmed; public menu will retry on its normal refresh. Reopen the register to refresh other terminals.');}
   catch{report('Change rejected. Verify the file, price and revision, then reopen.');}
@@ -65,10 +65,10 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
   {data&&tab==='Opening'&&(data.hasBaseline?<p>Opening already recorded. No reset is permitted.</p>:book?<ZeroOpening command={command} done={close} freshOpening={data.freshOpening}/>:<p>Import the approved catalogue first.</p>)}
   {admin&&data&&!book&&<p>Approved opening catalogue required.</p>}
   {!admin&&data&&!book&&tab==='Products'&&<section>
-   {data.preparedAvailable&&<><p>Owner-confirmed regular prices and approved BOM links are prepared. Import once using your verified owner session. No stock or balances are posted.</p><button disabled={busy} onClick={()=>save({importPrepared:true})}>Import confirmed catalogue and BOMs</button></>}
+   {data.preparedAvailable&&<><p>Owner-confirmed regular prices and approved BOM links are prepared. Import once using your verified owner session. No stock or balances are posted.</p><button disabled={busy||readOnly} onClick={()=>save({importPrepared:true})}>Import confirmed catalogue and BOMs</button></>}
    <details><summary>Advanced catalogue recovery</summary><p>Import the approved HOT_BEVERAGES file only if the prepared catalogue is unavailable. Prices start disabled. No stock or balances are posted.</p>
-   <input aria-label="Opening JSON" type="file" accept=".json" onChange={async e=>{const f=e.target.files?.[0];file('');if(f&&f.size<50000)file(await f.text());}}/>
-   <button disabled={!source||busy} onClick={()=>save({source})}>Import 10 recipes</button></details>
+   <input aria-label="Opening JSON" type="file" accept=".json" disabled={busy||readOnly} onChange={async e=>{const f=e.target.files?.[0];file('');if(f&&f.size<50000)file(await f.text());}}/>
+   <button disabled={!source||busy||readOnly} onClick={()=>save({source})}>Import 10 recipes</button></details>
   </section>}
   {book&&tab==='Products'&&<><p>Regular 90 ml · Leave price blank to disable. FIFO requires an independently approved BOM and stock.</p>
   {products.map(r=><form className="xc-book-row" key={r.id+book.version} onSubmit={e=>{
@@ -76,10 +76,10 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
    void save({id:r.id,expectedVersion:book.version,tracking:r.tracking,pricePaise:amount?Math.round(Number(amount)*100):null});
   }}>
    <strong>{r.name} · {r.category}<small> {r.id} · {r.pricePaise?'Priced':'Disabled'}</small></strong>
-   <input name="price" aria-label={r.name+' INR'} type="number" min="0.01" step="0.01" placeholder="INR" defaultValue={r.pricePaise?r.pricePaise/100:''}/>
+   <input name="price" aria-label={r.name+' INR'} type="number" min="0.01" step="0.01" placeholder="INR" disabled={busy||readOnly} defaultValue={r.pricePaise?r.pricePaise/100:''}/>
    <span>{r.tracking==='FIFO'?'FIFO':'Billing only'}</span>
-   <button disabled={busy}>Save</button>
-   <button type="reset" disabled={busy}>Cancel</button>
+   <button disabled={busy||readOnly}>Save</button>
+   <button type="reset" disabled={busy||readOnly}>Cancel</button>
   </form>)}</>}
   {book&&tab==='Recipes'&&<><p>Source note · Sugar {book.sugarNote}. No automatic conversion or BOM approval.</p>
   {products.map(r=>{
@@ -101,7 +101,7 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
     {review?.inputs.map((l,index)=><p key={index}>Approved batch · {l.id} · {l.qty} {l.unit} · prep {l.prep}% · cook {l.cook}% · extra loss {l.waste==null?'unspecified':l.waste+'%'}</p>)}
     <strong>Source notes only · other sizes require separate approval</strong>
     {r.lines.map(([name,size,amount],i)=><p key={i}>{size} · {name} · {amount}</p>)}
-    {r.tracking==='FIFO'&&(bom?<button disabled={busy} onClick={()=>save({id:r.id,expectedVersion:book.version,action:linked?'unlink':'link',hash:bom.hash,tracking:r.tracking,pricePaise:r.pricePaise})}>
+    {r.tracking==='FIFO'&&(bom?<button disabled={busy||readOnly} onClick={()=>save({id:r.id,expectedVersion:book.version,action:linked?'unlink':'link',hash:bom.hash,tracking:r.tracking,pricePaise:r.pricePaise})}>
      {linked?'Unlink':'Link approved BOM'} {bom.id} · v{bom.version}
     </button>:<p>No unique approved BOM for this product. Billing is disabled.</p>)}
    </details>;

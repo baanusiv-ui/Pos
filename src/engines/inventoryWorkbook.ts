@@ -21,7 +21,7 @@ export function template() {
             ['1. Register Ingredients at zero stock.'],
             ['2. Record Purchases for registered ingredients in a separate workbook.'],
             ['Use NEW or EXISTING. REVIEW rows are excluded.'],
-            ['Use g, kg, ml, L or nos. Dates YYYY-MM-DD.'],
+            ['Use g, kg, ml, L or nos. For registered ing_water purchases, can20 (20-litre can = 20000 ml) is supported. Dates YYYY-MM-DD.'],
             ['purchase_ref is optional. Enter the supplier invoice number when issued.'],
             ['Without an invoice, leave it blank for the first purchase per supplier and date.'],
             ['Use #2, #3 etc. for separate purchases that day. Repeat the same reference for all lines of a purchase.'],

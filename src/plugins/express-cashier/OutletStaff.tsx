@@ -3,13 +3,13 @@ import type {Manage} from './OpeningCatalogue';
 
 const roles={CASHIER:'Cashier',BRANCH_MANAGER:'Manager',INVENTORY_MANAGER:'Inventory'};
 type Staff={id:string;email:string;name:string;role:keyof typeof roles;state:string;claimed:boolean;expires?:string};
-export function OutletStaff({command,admin=false}:{admin?:boolean;command:Manage}){
+export function OutletStaff({command,admin=false,readOnly=false}:{admin?:boolean;readOnly?:boolean;command:Manage}){
  const [rows,set]=useState<Staff[]>([]);
  const [busy,lock]=useState(false);
  const [note,report]=useState('');
  const [invite,show]=useState<{email:string;code:string}>();
  async function run(op:string,staff?:Staff,details?:Record<string,string>){
-  if(busy)return;
+  if(busy||(readOnly&&op!=='list'))return;
   if(['activate','deactivate','revoke','cancel'].includes(op)&&!window.confirm(
     op==='activate'?'Have you verified the identity and role of '+staff?.email+'?':op==='cancel'?'Invalidate this invitation?':'End all POS sessions for '+staff?.email+'?'))return;
   lock(true);report('');show(undefined);
@@ -35,7 +35,7 @@ export function OutletStaff({command,admin=false}:{admin?:boolean;command:Manage
    <label>Full name <input name="name" maxLength={100} required/></label>
    <label>Work email <input name="email" type="email" maxLength={254} required/></label>
    <label>Role <select name="role">{Object.entries(roles).map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
-   <button disabled={busy}>Add Staff</button>
+   <button disabled={busy||readOnly}>Add Staff</button>
   </form>
   <p>Cashiers handle billing and shifts. Managers can also refund and receive stock. Inventory staff can view stock and receive approved orders.</p>
   <button disabled={busy} onClick={()=>run('list')}>Refresh roster</button>
@@ -51,11 +51,11 @@ export function OutletStaff({command,admin=false}:{admin?:boolean;command:Manage
     (!s.expires?'Draft':Date.parse(s.expires)<Date.now()?'Expired':s.claimed?(s.role==='BRANCH_MANAGER'?'Setting up MFA':'Claimed, signing in'):'Invitation issued'):
     s.state==='invited'?'Awaiting owner activation':s.state==='activated'?'Active':'Inactive'}</p>
    <div className="xc-actions">
-   {s.state==='reserved'&&<>{!admin&&<button disabled={busy} onClick={()=>run('invite',s)}>Invite Staff</button>}
-   {s.expires&&<button disabled={busy} onClick={()=>run('cancel',s)}>Cancel invitation</button>}</>}
-   {!admin&&['invited','revoked'].includes(s.state)&&<button disabled={busy} onClick={()=>run('activate',s)}>Activate</button>}
-   {s.state==='activated'&&<><button disabled={busy} onClick={()=>run('deactivate',s)}>Deactivate</button>
-   <button disabled={busy} onClick={()=>run('revoke',s)}>Revoke POS sessions</button></>}
+   {s.state==='reserved'&&<>{!admin&&<button disabled={busy||readOnly} onClick={()=>run('invite',s)}>Invite Staff</button>}
+   {s.expires&&<button disabled={busy||readOnly} onClick={()=>run('cancel',s)}>Cancel invitation</button>}</>}
+   {!admin&&['invited','revoked'].includes(s.state)&&<button disabled={busy||readOnly} onClick={()=>run('activate',s)}>Activate</button>}
+   {s.state==='activated'&&<><button disabled={busy||readOnly} onClick={()=>run('deactivate',s)}>Deactivate</button>
+   <button disabled={busy||readOnly} onClick={()=>run('revoke',s)}>Revoke POS sessions</button></>}
    </div>
   </section>)}
  </section>;

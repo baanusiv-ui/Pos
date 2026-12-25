@@ -11,7 +11,7 @@ import type {Stock} from './Receiving';
 import type {Product} from '../../types/domain';
 import type {MenuDisplay} from '../../services/menuDisplay';
 
-import {callCandidateOwnerAdmin} from '../../lib/posApiClient';
+import {callCandidateOwnerAdmin, type ServerCapabilities} from '../../lib/posApiClient';
 
 type Token=()=>Promise<string|null>;
 export async function adminRequest<T = any>(token:Token,op:string,input?:unknown):Promise<T>{
@@ -20,6 +20,12 @@ export async function adminRequest<T = any>(token:Token,op:string,input?:unknown
  const {status,body:v}=await callCandidateOwnerAdmin<T>(t,op,input);
  if(status<200||status>=300||!v.ok){
   const messages:Record<string,string>={
+   PREVIEW_READ_ONLY:'This preview session is read-only. Open https://pos.96degree.co.in to make changes.',
+   FORBIDDEN:'Owner authorization denied for this action.',
+   NOT_FOUND:'Requested backend endpoint was not found.',
+   INVALID_JSON:'Request payload could not be parsed by the server.',
+   PAYLOAD_TOO_LARGE:'Request payload exceeded the server limit.',
+   INTERNAL_ERROR:'Backend error while processing this action. Reload and check status before retrying.',
    GOOGLE_REVERIFY_REQUIRED:'Google verification expired. Sign out and sign in with Google again, then retry.',
    INGREDIENT_REVIEW_EXPIRED:'Inventory changed or the review expired. Retry the save to re-check current inventory.',
    INGREDIENT_ALREADY_EXISTS:'One or more selected ingredients already exist or failed registration validation.'
@@ -29,7 +35,7 @@ export async function adminRequest<T = any>(token:Token,op:string,input?:unknown
  return v.result as T;
 }
 
-export function OwnerAdmin({token,logout,module,navigate}:{token:Token;logout:()=>void;module?:string;navigate?:(tab:string)=>void}){
+export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,capabilities}:{token:Token;logout:()=>void;module?:string;navigate?:(tab:string)=>void;previewReadOnly?:boolean;capabilities?:ServerCapabilities}){
  const [current,setCurrent]=useState('Catalogue');
  const tab=module??current,select=navigate??setCurrent;
  const [menu,setMenu]=useState<{products:Product[];display:MenuDisplay}>();
@@ -51,20 +57,23 @@ export function OwnerAdmin({token,logout,module,navigate}:{token:Token;logout:()
   return ()=>{active=false};
  },[tab,command]);
  const back=()=>select(module?'Dashboard':'Catalogue');
- if(tab==='Finance')return <OwnerFinance admin={finance} token={token} logout={logout} openRegister={back}/>;
+ if(tab==='Finance')return <OwnerFinance readOnly={previewReadOnly} admin={finance} token={token} logout={logout} openRegister={back}/>;
  return <div className={module?"owner-editor":"xc-root ops"}>{!module&&<>
   <header><strong>Owner administration · Valayapatty</strong><button onClick={logout}>Sign out</button></header>
   <nav style={{display:'flex',flexWrap:'wrap',gap:8,overflow:'visible'}}>{['Catalogue','Recipe drafts','Inventory','Suppliers','Staff','Finance','Settings'].map(t=>
    <button key={t} style={{whiteSpace:'normal',flex:'0 0 auto',padding:'10px 14px'}} disabled={busy} aria-pressed={t===tab} onClick={()=>select(t)}>{t}</button>)}</nav>
   </>}
   <div><h2>{tab}</h2>
+   {previewReadOnly&&<p role="status">Read-only preview session — changes are blocked by the backend and must be made at https://pos.96degree.co.in.</p>}
    <p role="status">{note}</p>
-   {tab==='Catalogue'&&<OpeningCatalogue admin command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
-   {tab==='Recipe drafts'&&<><RecipeDraftReview load={loadDrafts}/><BomVersionReview command={command}/><PremixFifoReview command={command}/></>}
-   {tab==='Inventory'&&<InventoryImport run={v=>command('inventoryImport',v)} refresh={()=>tell('Inventory updated.')}/>}
-   {tab==='Staff'&&<OutletStaff admin command={command}/>}
+   {tab==='Catalogue'&&<OpeningCatalogue admin readOnly={previewReadOnly} command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
+   {tab==='Recipe drafts'&&<><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
+   {tab==='Inventory'&&(previewReadOnly
+    ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
+    :<InventoryImport run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
+   {tab==='Staff'&&<OutletStaff admin readOnly={previewReadOnly} command={command}/>}
    {tab==='Suppliers'&&stock&&<><form onSubmit={async e=>{
-    e.preventDefault();if(busy)return;
+    e.preventDefault();if(busy||previewReadOnly)return;
     const form=e.currentTarget,values=new FormData(form);
     lock(true);tell('');
     try{
@@ -72,14 +81,27 @@ export function OwnerAdmin({token,logout,module,navigate}:{token:Token;logout:()
      form.reset();setStock(await command('stock'));tell('Supplier saved.');
     }catch{tell('Save unconfirmed. Refresh suppliers before retrying.')}finally{lock(false)}
    }}>
-    <label>Supplier name<input name="name" required maxLength={160}/></label>
-    <label>Phone<input name="phone" type="tel"/></label>
-    <label>Credit days<input name="creditDays" type="number" min={0} max={365} defaultValue={0} required/></label>
-    <button disabled={busy}>Add supplier</button><button type="reset" disabled={busy}>Cancel</button>
+    <label>Supplier name<input name="name" required maxLength={160} disabled={busy||previewReadOnly}/></label>
+    <label>Phone<input name="phone" type="tel" disabled={busy||previewReadOnly}/></label>
+    <label>Credit days<input name="creditDays" type="number" min={0} max={365} defaultValue={0} required disabled={busy||previewReadOnly}/></label>
+    <button disabled={busy||previewReadOnly}>Add supplier</button><button type="reset" disabled={busy||previewReadOnly}>Cancel</button>
    </form>{stock.suppliers.map(s=><p key={s.id}>{s.name}</p>)}</>}
-   {tab==='Settings'&&<button type="button" disabled={!menu} onClick={()=>setMenuOpen(true)}>Billing Menu Configuration</button>}
-   {tab==='Settings'&&menu&&menuOpen&&<MenuDisplaySettings language="en" products={menu.products} display={menu.display} close={()=>setMenuOpen(false)}
+   {tab==='Settings'&&<>
+    <button type="button" disabled={!menu} onClick={()=>setMenuOpen(true)}>Billing Menu Configuration</button>
+    {capabilities&&(
+     <div className="ops-grid" style={{marginTop:12}}>
+      <p>Purchase amendments: {capabilities.purchaseAmendmentEnabled?'Enabled':'Disabled'}</p>
+      <p>Website menu sync: {capabilities.websiteMenuSyncEnabled?'Enabled':'Disabled'}</p>
+      <p>WhatsApp receipts: {capabilities.metaReceiptsEnabled?'Enabled':'Disabled'}</p>
+      <p>PBOS exchange: {capabilities.pbosExchangeEnabled?'Enabled':'Disabled'}</p>
+      <p>Loyalty: Unavailable (no backend endpoint)</p>
+      <p>Server backup &amp; recovery: Unavailable (no backend endpoint)</p>
+     </div>
+    )}
+   </>}
+   {tab==='Settings'&&menu&&menuOpen&&<MenuDisplaySettings readOnly={previewReadOnly} language="en" products={menu.products} display={menu.display} close={()=>setMenuOpen(false)}
     save={async(expectedVersion,hiddenProductIds,orderedProductIds,layout)=>{
+     if(previewReadOnly)return false;
      await command('saveMenuDisplay',{expectedVersion,hiddenProductIds,orderedProductIds,...layout});return true;
     }}/>}
   </div>

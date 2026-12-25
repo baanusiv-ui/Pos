@@ -19,13 +19,14 @@ import {
  describeSessionHttpError,
  fetchCandidateConfig,
  type ConnectionFailure,
+ type ServerCapabilities,
 } from './lib/apiBase';
 import brandLogo from './assets/images/paanagam_brand_logo_1795600408911.jpg';
 import type {Language} from './types/domain';
 import './supabase-candidate.css';
 
 type Client=ReturnType<typeof createCandidateBrowserClient>;
-type Access={ownerEnrollment?:boolean;enroll?:boolean;pending?:boolean;expressEnabled?:boolean;ok:boolean;role?:string;aal?:string};
+type Access={ownerEnrollment?:boolean;enroll?:boolean;pending?:boolean;expressEnabled?:boolean;previewReadOnly?:boolean;ok:boolean;role?:string;aal?:string};
 const verifiedError='Authentication or verification failed. Check your credentials or contact the administrator.';
 class MfaFailure extends Error {}
 const expired='Session expired. Please sign in again.';
@@ -73,7 +74,7 @@ function BrandBar({language,setLanguage,subtitle}:{language:Language;setLanguage
  </div>;
 }
 
-function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Client;googlePreview:boolean;ownerPreview:boolean;remembered:boolean}){
+function CandidateAuth({client,googlePreview,ownerPreview,remembered,capabilities}:{client:Client;googlePreview:boolean;ownerPreview:boolean;remembered:boolean;capabilities?:ServerCapabilities}){
  const verifying=useRef(false);
  const generation=useRef(0);
  const [language,setLanguage]=useState<Language>('en');
@@ -222,9 +223,9 @@ function CandidateAuth({client,googlePreview,ownerPreview,remembered}:{client:Cl
   <BrandBar language={language} setLanguage={setLanguage} subtitle={ta?'பணியாளர் கடவுச்சொல்':'Set staff password'}/>
   <form onSubmit={savePassword}><label>{ta?'புதிய கடவுச்சொல் (குறைந்தது 12 எழுத்துகள்)':'New password (at least 12 characters)'}<input type="password" minLength={12} maxLength={72} autoComplete="new-password" required value={newPassword} onChange={e=>change(e.target.value)}/></label>
   <button disabled={busy}>{ta?'சேமி':'Save password'}</button></form><p role="status">{message}</p></main>;
- if(access?.ok&&access.role==='OWNER'&&access.aal==='aal2')return <OwnerHome token={token} logout={signout} expressEnabled={access.expressEnabled===true}/>;
- if(access?.ok&&access.expressEnabled&&access.role==='BRANCH_MANAGER'&&access.aal==='aal2')return <OwnerHome manager token={token} logout={signout} expressEnabled/>;
- if(access?.ok&&access.expressEnabled)return <OpeningRegister token={token} logout={signout}/>;
+ if(access?.ok&&access.role==='OWNER'&&access.aal==='aal2')return <OwnerHome token={token} logout={signout} expressEnabled={access.expressEnabled===true} previewReadOnly={access.previewReadOnly===true} capabilities={capabilities}/>;
+ if(access?.ok&&access.expressEnabled&&access.role==='BRANCH_MANAGER'&&access.aal==='aal2')return <OwnerHome manager token={token} logout={signout} expressEnabled previewReadOnly={access.previewReadOnly===true} capabilities={capabilities}/>;
+ if(access?.ok&&access.expressEnabled)return <OpeningRegister token={token} logout={signout} previewReadOnly={access.previewReadOnly===true} capabilities={capabilities}/>;
 
  return <main className="auth" lang={language}>
   <BrandBar language={language} setLanguage={setLanguage} subtitle={ta?'வலையப்பட்டி · பானகம் கஃபே':'Valayapatty · Paanagam Café'}/>
@@ -253,7 +254,7 @@ type GoogleId={
 };
 const identity=()=> (window as Window & {google?:{accounts:{id:GoogleId}}}).google?.accounts.id;
 
-function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
+function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:string;capabilities?:ServerCapabilities}){
  const [language,setLanguage]=useState<Language>('en');
  const ta=language==='ta';
  const [reason,setReason]=useState("SESSION_CHECK");
@@ -262,6 +263,7 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
  const [cashEnabled,enableCash]=useState(false);
  const [cashier,showCashier]=useState(false);
  const [ownerTools,enableTools]=useState(false);
+ const [previewReadOnly,setPreviewReadOnly]=useState(false);
 
  useEffect(()=>{
   if(state==='admin'||(state==='dashboard'&&ownerTools))showVerifiedOwnerAdministration(state==='dashboard'&&cashEnabled);
@@ -306,7 +308,9 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
     }
     await logout();return;
    }
-   enableCash(a.cashRelease===true);
+   const isPreviewReadOnly=a.previewReadOnly===true;
+   setPreviewReadOnly(isPreviewReadOnly);
+   enableCash(!isPreviewReadOnly&&a.cashRelease===true);
    enableTools(a.ownerTools===true);
    setState('dashboard');
   }catch(err){
@@ -369,9 +373,9 @@ function GoogleOwner({client,clientId}:{client:Client;clientId:string}){
   return ()=>{active=false;window.clearTimeout(timeout);gis.remove();};
  },[state,client,clientId,verify]);
 
- if(state==='admin')return <OwnerAdmin token={token} logout={logout}/>;
- if(state==='dashboard'&&cashEnabled&&cashier)return <OpeningRegister key="cash" cashOnly token={token} logout={logout} back={()=>showCashier(false)}/>;
- if(state==='dashboard')return <OpeningRegister key="dashboard" register={cashEnabled?()=>showCashier(true):undefined} googleDashboard workspace token={token} logout={logout} ownerTools={ownerTools}/>;
+ if(state==='admin')return <OwnerAdmin token={token} logout={logout} previewReadOnly={previewReadOnly} capabilities={capabilities}/>;
+ if(state==='dashboard'&&cashEnabled&&!previewReadOnly&&cashier)return <OpeningRegister key="cash" cashOnly token={token} logout={logout} back={()=>showCashier(false)} previewReadOnly={false} capabilities={capabilities}/>;
+ if(state==='dashboard')return <OpeningRegister key="dashboard" register={cashEnabled&&!previewReadOnly?()=>showCashier(true):undefined} googleDashboard workspace token={token} logout={logout} ownerTools={ownerTools} previewReadOnly={previewReadOnly} capabilities={capabilities}/>;
 
  return <main className="auth" lang={language}>
   <BrandBar language={language} setLanguage={setLanguage} subtitle={ta?'வலையப்பட்டி · உரிமையாளர் டாஷ்போர்டு':'Valayapatty · Owner dashboard'}/>
@@ -463,12 +467,12 @@ export function mountStandalonePos(){
      root.render(<main className="auth"><p role="alert">Allow session storage for this site and reload (SESSION_STORAGE).</p></main>);
      return;
     }
-    root.render(<GoogleOwner client={client} clientId={cfg.googleOwnerClientId}/>);
+    root.render(<GoogleOwner client={client} clientId={cfg.googleOwnerClientId} capabilities={cfg.capabilities}/>);
     return;
    }
    const storage=privateBrowserStorage(cfg.ownerPreview===true);
    const client=createCandidateBrowserClient(cfg.publishableKey,storage);
-   root.render(<CandidateAuth ownerPreview={cfg.ownerPreview===true} client={client} googlePreview={cfg.googleLoginPreview===true} remembered={storage!==sessionStorage}/>);
+   root.render(<CandidateAuth ownerPreview={cfg.ownerPreview===true} client={client} googlePreview={cfg.googleLoginPreview===true} remembered={storage!==sessionStorage} capabilities={cfg.capabilities}/>);
   }catch(err){
    const failure:ConnectionFailure=err instanceof BackendConnectionError?err.failure:{
     code:'CORS_OR_NETWORK',

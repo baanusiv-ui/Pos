@@ -13,7 +13,12 @@ import {ExpressCashier} from './ExpressCashier';
 import {toSavedLines,unitPrice} from './logic';
 import {checkoutQuoteFingerprint} from '../../engines/checkoutQuote';
 import {checkoutPricingProducts} from '../../engines/checkoutGstPolicy';
-import {callCandidateCashier} from '../../lib/posApiClient';
+import {
+ callCandidateCashier,
+ previewPurchaseAmendment as apiPreviewPurchaseAmendment,
+ savePurchaseAmendment as apiSavePurchaseAmendment,
+ type ServerCapabilities,
+} from '../../lib/posApiClient';
 import type {Language} from '../../types/domain';
 
 const registerMessages:Record<string,string>={
@@ -36,7 +41,7 @@ class RegisterFailure extends Error{
 }
 const queuedReceipts=new WeakSet<object>();
 const pendingKey=(s:RegisterState)=>'express_pending_cash:'+s.sessionUser.uid+':'+s.sessionUser.branchId;
-export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false,token,logout,openExpenses,workspace,back,register}:{cashOnly?:boolean;ownerTools?:boolean;googleDashboard?:boolean;workspace?:boolean;back?:()=>void;register?:()=>void;token:()=>Promise<string|null>;logout:()=>void;openExpenses?:()=>void}){
+export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false,previewReadOnly=false,capabilities,token,logout,openExpenses,workspace,back,register}:{cashOnly?:boolean;ownerTools?:boolean;googleDashboard?:boolean;previewReadOnly?:boolean;capabilities?:ServerCapabilities;workspace?:boolean;back?:()=>void;register?:()=>void;token:()=>Promise<string|null>;logout:()=>void;openExpenses?:()=>void}){
  const [postedFor,showCosts]=useState<string>();
  const [previewExcel,setPreviewExcel]=useState(false);
  const [setup,configure]=useState(false);
@@ -351,28 +356,50 @@ export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false
   products:checkoutPricingProducts(state.products,state.revision),
   offlineOutbox:[],syncOfflineOutboxNow:reload,returnRefunds:[],pettyCashExpenses:[],
   resolveRecipeImage:()=>({url:''}),
-  savePrinter:!cashOnly&&state.sessionUser.role==='OWNER'?async input=>{
+  savePrinter:!previewReadOnly&&!cashOnly&&state.sessionUser.role==='OWNER'?async input=>{
    const printer=await command('savePrinter',input);
    set(prev=>prev?{...prev,printer}:prev);
    return printer;
   }:undefined,
   receiptPrinterConfig:{autoPrintOnSale:false,connectionType:'BROWSER_PRINT',printerName:'',networkIp:'',paperWidthMm:80,headerEnglish:'Paanagam',headerTamil:'',gstin:'',footerNote:'',kickCashDrawer:false,gatewayConnected:false},
-  saveMenuDisplay:async(expectedVersion,hiddenProductIds,orderedProductIds,layout)=>{
+  saveMenuDisplay:!previewReadOnly?async(expectedVersion,hiddenProductIds,orderedProductIds,layout)=>{
    try{
     const menuDisplay=await command('saveMenuDisplay',{expectedVersion,hiddenProductIds,orderedProductIds,...layout});
     set(current=>current&&current.sessionUser.uid===state.sessionUser.uid&&current.sessionUser.branchId===branch?{...current,menuDisplay}:current);
     return true;
    }catch{return false;}
-  },
-  manageCatalogue:async(op,input)=>{const result=await command(op,input);if(op==='editCatalogue')await reload();return result;},
-  inventoryImport:state.sessionUser.role==='OWNER'?input=>command('inventoryImport',input):undefined,
-  purchase:input=>command('purchase',input),
-  stock:state.sessionUser.role==='CASHIER'?undefined:()=>command('stock'),receive:input=>post('receive',input),
-  recordRefund:!cashOnly&&['OWNER','BRANCH_MANAGER'].includes(state.sessionUser.role)?(saleId,previous,refund)=>post('recordRefund',{saleId,previous,refund}):undefined,
-  openingBusy,checking,readFailed,recheck:reload,openNewShift:startShift,
-  submitBlindShiftClose:async v=>({ok:await post('close',{...v,billCount:state.sales.length,refundCount:state.sales.reduce((n,s)=>n+(s.sharedRefundSummary?.count??0),0)})}),
-  holdPosCart:v=>post('hold',{orderType:v.orderType,lines:toSavedLines(v.lines).map((l,i)=>({...l,unitPricePaise:unitPrice(v.lines[i])}))}),
-  resumeHeldBill:id=>post('retrieve',{id}),deleteHeldBill:id=>void post('discard',{id}),
+  }:undefined,
+  manageCatalogue:!previewReadOnly?async(op,input)=>{const result=await command(op,input);if(op==='editCatalogue')await reload();return result;}:undefined,
+  inventoryImport:!previewReadOnly&&state.sessionUser.role==='OWNER'?input=>command('inventoryImport',input):undefined,
+  purchase:!previewReadOnly?input=>command('purchase',input):undefined,
+  stock:state.sessionUser.role==='CASHIER'?undefined:()=>command('stock'),
+  receive:!previewReadOnly?input=>post('receive',input):undefined,
+  recordRefund:!previewReadOnly&&!cashOnly&&['OWNER','BRANCH_MANAGER'].includes(state.sessionUser.role)?(saleId,previous,refund)=>post('recordRefund',{saleId,previous,refund}):undefined,
+  previewReadOnly,
+  ownerTools:ownerTools===true,
+  capabilities,
+  purchaseAmendmentPreview:!previewReadOnly&&ownerTools===true&&state.sessionUser.role==='OWNER'&&capabilities?.purchaseAmendmentEnabled===true
+   ?async input=>{
+     const t=await token();
+     if(!t)throw Error('Session expired');
+     const {status,body}=await apiPreviewPurchaseAmendment(t,input);
+     if(status<200||status>=300||!body.ok||!body.result)throw Error(body.code==='PREVIEW_READ_ONLY'?'Read-only preview session cannot review amendments.':body.code||'Purchase amendment preview rejected.');
+     return body.result;
+    }
+   :undefined,
+  purchaseAmendmentSave:!previewReadOnly&&ownerTools===true&&state.sessionUser.role==='OWNER'&&capabilities?.purchaseAmendmentEnabled===true
+   ?async input=>{
+     const t=await token();
+     if(!t)throw Error('Session expired');
+     const {status,body}=await apiSavePurchaseAmendment(t,input);
+     if(status<200||status>=300||!body.ok||!body.result)throw Error(body.code==='PREVIEW_READ_ONLY'?'Read-only preview session cannot save amendments.':body.code||'Purchase amendment save rejected.');
+     return body.result;
+    }
+   :undefined,
+  openingBusy,checking,readFailed,recheck:reload,openNewShift:previewReadOnly?()=>{}:startShift,
+  submitBlindShiftClose:async v=>previewReadOnly?{ok:false,error:'Read-only preview session'}:{ok:await post('close',{...v,billCount:state.sales.length,refundCount:state.sales.reduce((n,s)=>n+(s.sharedRefundSummary?.count??0),0)})},
+  holdPosCart:v=>previewReadOnly?Promise.resolve(false):post('hold',{orderType:v.orderType,lines:toSavedLines(v.lines).map((l,i)=>({...l,unitPricePaise:unitPrice(v.lines[i])}))}),
+  resumeHeldBill:id=>previewReadOnly?Promise.resolve(false):post('retrieve',{id}),deleteHeldBill:id=>{if(!previewReadOnly)void post('discard',{id});},
   completePosSale:async v=>{
    const cashTender=!v.phone&&v.splits.length===1&&v.splits[0].method==='CASH';
    if(cashOnly&&(!online||!cashTender))return {ok:false,error:'Connect to the outlet and choose cash.'};
@@ -417,7 +444,7 @@ export function OpeningRegister({cashOnly=false,ownerTools,googleDashboard=false
   // The outbox entry is committed with the sale. Never send from the browser.
   sendWhatsAppReceipt:async({sale})=>queuedReceipts.has(sale)?{ok:true,item:{status:'QUEUED'}}:{ok:false}
  }}>
- {googleDashboard?(state.overview?<Operations readOnly ownerTools={ownerTools} token={token} command={command} data={state.overview} refresh={reload} register={register??(()=>{})} cashEnabled={!!register}/>:<button onClick={logout}>Sign out</button>):workspace&&state.overview&&register?<Operations token={token} command={command} data={state.overview} refresh={reload} register={register} finance={openExpenses}/>:state.sessionUser.role==='INVENTORY_MANAGER'?<div className="xc-root"><Receiving close={logout}/></div>:<ExpressCashier cashOnly={cashOnly} back={back} openExpenses={openExpenses} key={`${state.sessionUser.uid}:${state.sessionUser.role}:${branch}`}/>}
+ {googleDashboard?(state.overview?<Operations readOnly previewReadOnly={previewReadOnly} capabilities={capabilities} ownerTools={ownerTools} token={token} command={command} data={state.overview} refresh={reload} register={register??(()=>{})} cashEnabled={!!register&&!previewReadOnly}/>:<button onClick={logout}>Sign out</button>):workspace&&state.overview&&register?<Operations previewReadOnly={previewReadOnly} capabilities={capabilities} token={token} command={command} data={state.overview} refresh={reload} register={register} finance={openExpenses}/>:state.sessionUser.role==='INVENTORY_MANAGER'?<div className="xc-root"><Receiving close={logout}/></div>:<ExpressCashier cashOnly={cashOnly} back={back} openExpenses={openExpenses} key={`${state.sessionUser.uid}:${state.sessionUser.role}:${branch}`}/>}
  {postedFor&&state.sessionUser.role==='OWNER'&&postedFor.startsWith(state.sessionUser.uid+':')&&
    <PurchaseCostNotice key={postedFor} command={command} close={()=>showCosts(undefined)}/>}
  {printNotice&&<button className="xc-print-notice" role="status" onClick={()=>printStatus('')}>{printNotice} ×</button>}

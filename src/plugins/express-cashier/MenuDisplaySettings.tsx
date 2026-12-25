@@ -5,7 +5,7 @@ import {Dialog} from './dialogs';
 import {displayedProducts} from '../../services/menuDisplay';
 import {paginate,isSellable} from './logic';
 
-export function MenuDisplaySettings({products,display,language,save,close}:{products:Product[];display:MenuDisplay;language:Language;save:(expectedVersion:number,hiddenProductIds:string[],orderedProductIds:string[],layout:Layout)=>Promise<boolean>;close:()=>void}){
+export function MenuDisplaySettings({products,display,language,save,close,readOnly=false}:{products:Product[];display:MenuDisplay;language:Language;readOnly?:boolean;save:(expectedVersion:number,hiddenProductIds:string[],orderedProductIds:string[],layout:Layout)=>Promise<boolean>;close:()=>void}){
  const tamil=language==='ta';
  const [hidden,setHidden]=useState(()=>new Set(display.hiddenProductIds));
  const [query,search]=useState('');
@@ -47,7 +47,7 @@ export function MenuDisplaySettings({products,display,language,save,close}:{prod
  const visible=ordered.filter(p=>matches(p)&&[p.name,p.tamilName,p.category,p.sku].some(v=>String(v??'').toLowerCase().includes(query.trim().toLowerCase())));
  const count=products.filter(p=>!hidden.has(p.id)).length;
  async function submit(){
-  if(busy)return;
+  if(busy||readOnly)return;
   setBusy(true);setError(false);
   try{if(await save(original.version,ordered.filter(p=>hidden.has(p.id)).map(p=>p.id),ordered.map(p=>p.id),{
     rows,columns,categories:Object.fromEntries(ordered.filter(p=>labels[p.id]?.trim()).map(p=>[p.id,labels[p.id].trim()]))
@@ -93,7 +93,7 @@ export function MenuDisplaySettings({products,display,language,save,close}:{prod
   {error&&<p role="alert">{tamil?'சேமிக்க முடியவில்லை. மீண்டும் திறக்கவும்.':'Save not confirmed. Close and refresh the register before retrying.'}</p>}
   <div className="xc-actions">
    <button type="button" disabled={busy} onClick={close}>{tamil?'ரத்து':'Cancel'}</button>
-   <button type="button" disabled={busy||Object.values(labels).some(v=>v.trim().toUpperCase()==='ALL')} onClick={()=>void submit()}>{busy?'…':tamil?'சேமி':'Save display'}</button>
+   <button type="button" disabled={busy||readOnly||Object.values(labels).some(v=>v.trim().toUpperCase()==='ALL')} onClick={()=>void submit()}>{busy?'…':tamil?'சேமி':'Save display'}</button>
   </div>
  </Dialog>;
 }

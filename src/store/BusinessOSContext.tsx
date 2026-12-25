@@ -2698,37 +2698,11 @@ export const BusinessOSProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch(e) {return {ok:false,error:e instanceof Error?e.message:String(e)};}
   };
 
-  const amendPurchaseReceipt: BusinessOSContextValue['amendPurchaseReceipt'] = (receiptId, correctedTotalPaise, reason) => {
-    if (!sessionUser || import.meta.env.PROD || sessionUser.isFirebaseUser) return {ok:false,error:'Shared authorized amendment posting is not connected.'};
-    try {
-      const plan = purchaseReceiptPlans.find(r => r.id === receiptId);
-      if (!plan) throw Error('Receipt record not found.');
-      const batchId = plan.batches[0]?.id;
-      const batch = batches.find(b => b.id === batchId);
-      if (!batch) throw Error('Purchase batch not found for receipt.');
-      const now = new Date().toISOString();
-      const result = planPurchaseAmendment({
-        id: crypto.randomUUID(),
-        batch,
-        input: {
-          receiptId,
-          ingredientId: batch.ingredientId,
-          originalQty: batch.initialQty,
-          remainingQty: batch.remainingQty,
-          originalTotalPaise: plan.totalPaise,
-          correctedTotalPaise: Math.round(correctedTotalPaise * 100),
-          reason,
-        },
-        actor: { uid: sessionUser.uid, role: sessionUser.role, branchId: effectiveBranch(sessionUser.role, sessionUser.branchId, selectedBranchId) },
-        now,
-      });
-      setBatches(prev => prev.map(b => b.id === batch.id ? result.updatedBatch : b));
-      setPurchaseReceiptPlans(prev => prev.map(r => r.id === receiptId ? { ...r, totalPaise: result.correctedTotalPaise, netPaise: result.correctedTotalPaise } : r));
-      setJournalEntries(prev => [result.journal, ...prev]);
-      return { ok: true };
-    } catch(e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
-    }
+  const amendPurchaseReceipt: BusinessOSContextValue['amendPurchaseReceipt'] = () => {
+    return {
+      ok: false,
+      error: 'Local purchase amendment is disabled. Use authorized backend purchaseAmendmentPreview and purchaseAmendmentSave.',
+    };
   };
 
   const runBomAiAnalysis: BusinessOSContextValue['runBomAiAnalysis'] = async () => {

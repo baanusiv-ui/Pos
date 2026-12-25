@@ -11,14 +11,14 @@ import {useBusinessOS} from './candidateContext';
 import {OpeningCatalogue,type Manage} from './OpeningCatalogue';
 import {InventoryImport} from './InventoryImport';
 import {StockBalances} from './StockBalances';
-import {Receiving,type Stock} from './Receiving';
+import {Receiving,PurchaseHistoryItem,type Stock} from './Receiving';
 import {PrinterSettings} from './PrinterSettings';
 import {OutletStaff} from './OutletStaff';
 import {formatINR as money} from '../../utils/formatters';
 import {summarize,type Summary,type FinanceRow} from '../../services/ownerFinanceModel';
 import {consolidateCashFlow} from '../../services/unifiedCashFlow';
 import {summarizePurchases} from '../../services/purchaseFinanceModel';
-import {callCandidateFinance} from '../../lib/posApiClient';
+import {callCandidateFinance,type ServerCapabilities} from '../../lib/posApiClient';
 
 const NAV_LABELS_TA: Record<string, string> = {
  Dashboard: 'டாஷ்போர்டு',
@@ -149,7 +149,7 @@ function StockReview({stock,command,refreshStock}:{stock:Stock;command:Manage;re
  rows.map((m,i)=><p key={i}>{when(m.date)} · {stock.stock.find(s=>s.id===m.ingredient)?.name??m.ingredient} · {m.kind} · {m.quantity}</p>)}
  </>
 }
-export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,command,refresh,register,finance,token}:{cashEnabled?:boolean;ownerTools?:boolean;readOnly?:boolean;data:Overview;command:Manage;refresh:()=>Promise<unknown>;register:()=>void;finance?:()=>void;token:()=>Promise<string|null>}){
+export function Operations({cashEnabled=false,ownerTools,readOnly=false,previewReadOnly=false,capabilities,data,command,refresh,register,finance,token}:{cashEnabled?:boolean;ownerTools?:boolean;readOnly?:boolean;previewReadOnly?:boolean;capabilities?:ServerCapabilities;data:Overview;command:Manage;refresh:()=>Promise<unknown>;register:()=>void;finance?:()=>void;token:()=>Promise<string|null>}){
  const os=useBusinessOS();
  const owner=os.sessionUser.role==='OWNER';
  const [tab,setTab]=useState('Dashboard');
@@ -240,7 +240,7 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
  const salesFlow=stock?.commercialFinance;
  const net=salesFlow&&!salesFlow.reviewRequired?salesFlow.flows.reduce((sum,row)=>sum+row.cashPaise+row.clearingPaise,0):null;
  if(readOnly&&owner&&['Finance','Investments & Expenses'].includes(tab))return ownerTools?
-  <OwnerAdmin module="Finance" token={token} logout={os.logout} navigate={go}/>:<OwnerFinance readOnly token={token} logout={os.logout} openRegister={back}/>;
+  <OwnerAdmin module="Finance" previewReadOnly={previewReadOnly} capabilities={capabilities} token={token} logout={os.logout} navigate={go}/>:<OwnerFinance readOnly token={token} logout={os.logout} openRegister={back}/>;
   const ta=os.language==='ta';
   const lbl=(text:string)=>ta?(NAV_LABELS_TA[text]??text):text;
   if(readOnly)return <div className={`xc-root ops owner-workspace${mobileNavOpen?' nav-open':''}`} lang={os.language}>
@@ -290,21 +290,33 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
    </nav>
    <h2>{ta?'உரிமையாளர் டாஷ்போர்டு':'Owner dashboard'}</h2><h3>{lbl(activeItem.key==='Dashboard'?'Dashboard':activeItem.label)}</h3>
   {['Menu','Ingredients','Recipes / BOM','Food costing','FIFO','Purchase history','Staff'].includes(tab)&&<label>Search {tab} <input type="search" value={search} onChange={e=>filter(e.target.value)}/></label>}
-  {ownerTools&&owner&&tab==='Smart Data Entry'&&<><RegistrationQueuePaste token={token}/><SheetEntryPreview token={token} command={command}/></>}
-  {ownerTools&&owner&&['Menu','Suppliers','Settings','Recipe drafts'].includes(tab)&&<OwnerAdmin key={tab+epoch} module={tab==='Menu'?'Catalogue':tab} navigate={go} token={token} logout={os.logout}/>}
+  {ownerTools&&owner&&tab==='Smart Data Entry'&&<><RegistrationQueuePaste token={token}/><SheetEntryPreview readOnly={previewReadOnly} token={token} command={command}/></>}
+  {ownerTools&&owner&&['Menu','Suppliers','Settings','Recipe drafts'].includes(tab)&&<OwnerAdmin key={tab+epoch} module={tab==='Menu'?'Catalogue':tab} previewReadOnly={previewReadOnly} capabilities={capabilities} navigate={go} token={token} logout={os.logout}/>}
   {tab==='Menu'&&(menuError?'Menu unavailable':menu?.products.filter(p=>matches(p.name)).map(p=><p key={p.id}>{p.name} · {amount(p.pricePaise)}</p>))}
   {tab==='Menu'&&menu&&<section><h3>Approved price verification</h3>{[['Classic Milk Tea',1500],['Ginger Tea',1700],['Filter Coffee',2000]].map(([name,price])=>{
  const matches=menu.products.filter(p=>p.name.trim().toLowerCase()===String(name).toLowerCase());
  return <p key={name}>{name}: approved {amount(Number(price))} · {matches.length===1?amount(matches[0].pricePaise)+(matches[0].pricePaise===price?' · Verified':' · Price mismatch'):matches.length?'Duplicate names — review':'Not found in billing menu'}</p>;
  })}<p>Save the reviewed price in Products. Missing items require a verified product record.</p></section>}
- {tab==='Ingredients'&&owner&&os.inventoryImport&&<><p>Ingredient review and draft preview only. Use verified administration for master changes.</p><button type="button" className="xc-primary" onClick={()=>go('Record purchases')}>Record purchases</button><p>Open the purchase workspace to save purchases and update stock.</p><InventoryImport previewOnly run={os.inventoryImport} refresh={()=>os.stock?.().then(setStock)}/></>}
+ {tab==='Ingredients'&&owner&&os.inventoryImport&&!previewReadOnly&&<><p>Ingredient review and draft preview only. Use verified administration for master changes.</p><button type="button" className="xc-primary" onClick={()=>go('Record purchases')}>Record purchases</button><p>Open the purchase workspace to save purchases and update stock.</p><InventoryImport previewOnly run={os.inventoryImport} refresh={()=>os.stock?.().then(setStock)}/></>}
+ {tab==='Ingredients'&&owner&&previewReadOnly&&<p role="status">Read-only preview session. Ingredient registration and purchases require https://pos.96degree.co.in.</p>}
  {!ownerTools&&tab==='Suppliers'&&(stock?.suppliers?<>{stock.suppliers.map(s=><p key={s.id}>{s.name}</p>)}{!stock.suppliers.length&&<p>No suppliers returned.</p>}</>:<p>Supplier data unavailable.</p>)}
  {tab==='Reports'&&<section><p>Net commercial sales {net===null?'Unavailable':amount(net)} · Excluded bills {salesFlow?.excludedBills??'Unavailable'}</p><p>Available funds {totals&&!totals.reviewRequired?amount(totals.availablePaise):'Review required'}</p><p>Manual ledger spending {funds?amount(funds.spentPaise):'Unavailable'}</p><p>Inventory purchases {stock?.purchaseFinance?amount(summarizePurchases(stock.purchaseFinance).totalPaise):'Unavailable'}</p><p>Trial figures are not commercial acceptance.</p></section>}
- {tab==='Settings'&&<section><p>Google owner session</p><p>WhatsApp receipts: {data.receiptWorker?'Enabled':'Off'}</p><p>PBOS exchange: {data.exchangeWorker?'Enabled':'Off'}</p><p>Printing is disabled.</p>{ownerTools&&owner&&<div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:8}}>
-   <button type="button" onClick={()=>{void adminRequest(token,'receiptReadiness').then(r=>setWaStatus(JSON.stringify(r,null,2))).catch(()=>setWaStatus('Receipt readiness check unavailable.'))}}>Check Meta readiness</button>
-   <button type="button" onClick={()=>{void adminRequest(token,'sendDemoReceipt',{recipient:'+917871797171'}).then(r=>setWaStatus(JSON.stringify(r,null,2))).catch(()=>setWaStatus('DEMO-001 test send unavailable.'))}}>Send DEMO-001 test (₹35)</button>
+ {tab==='Settings'&&<section>
+  <p>Google owner session{previewReadOnly?' (read-only preview)':''}</p>
+  <p>Purchase amendments: {capabilities?.purchaseAmendmentEnabled?'Enabled (server-verified)':'Disabled by server'}</p>
+  <p>Website menu sync: {capabilities?capabilities.websiteMenuSyncEnabled?'Enabled':'Disabled':'Not reported by server'}</p>
+  <p>WhatsApp receipts: {(capabilities?.metaReceiptsEnabled??data.receiptWorker)?'Enabled':'Off / unavailable'}</p>
+  <p>PBOS exchange: {(capabilities?.pbosExchangeEnabled??data.exchangeWorker)?'Enabled':'Off / unavailable'}</p>
+  <p>Loyalty: Unavailable (no backend endpoint in Supabase runtime)</p>
+  <p>Server backup &amp; recovery: Unavailable (no backend endpoint in Supabase runtime; browser stores unsaved drafts only)</p>
+  <p>Printing is disabled.</p>
+  {ownerTools&&owner&&<div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:8}}>
+   <button type="button" disabled={previewReadOnly} onClick={()=>{void adminRequest(token,'receiptReadiness').then(r=>setWaStatus(JSON.stringify(r,null,2))).catch(()=>setWaStatus('Receipt readiness check unavailable.'))}}>Check Meta readiness</button>
+   <button type="button" disabled={previewReadOnly||!(capabilities?.metaReceiptsEnabled??data.receiptWorker)} onClick={()=>{void adminRequest(token,'sendDemoReceipt',{recipient:'+917871797171'}).then(r=>setWaStatus(JSON.stringify(r,null,2))).catch(()=>setWaStatus('DEMO-001 test send unavailable.'))}}>Send DEMO-001 test (₹35)</button>
+   {previewReadOnly&&<p role="status">Diagnostic receipt actions are blocked in read-only preview mode.</p>}
    {waStatus&&<pre style={{width:'100%',overflow:'auto',background:'#f2ede1',padding:10,borderRadius:8,fontSize:12}}>{waStatus}</pre>}
-  </div>}</section>}
+  </div>}
+ </section>}
  {section==='inventory'&&(!review?<p>{review===null?'Inventory review unavailable':'Loading inventory…'}</p>:
   tab==='FIFO'?<section><h3>Eligible lots · oldest received first</h3>
    {!review.fifo.length&&<p>No eligible lots.</p>}
@@ -327,10 +339,11 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
  {tab==='Inventory'&&stock&&<><StockBalances stock={stock.stock} ta={os.language==='ta'}/>
    <h3>Latest 50 stock movements</h3>
    {moveError?'Movement history unavailable':moves?.map((m,i)=><p key={i}>{when(m.date)} · {stock.stock.find(s=>s.id===m.ingredient)?.name??m.ingredient} · {m.kind} · {m.quantity}</p>)}</>}
-  {tab==='Purchase history'&&stock?.receipts?.filter(r=>matches(r.supplier+" "+r.invoice)).map(r=><p key={r.id}>{r.date} · {r.supplier} · {r.invoice} · {r.lines} lots · ₹{(r.total/100).toFixed(2)}</p>)}
+  {tab==='Purchase history'&&stock?.receipts?.filter(r=>matches(r.supplier+" "+r.invoice)).map(r=><PurchaseHistoryItem key={r.id} r={r} reload={()=>{bump(n=>n+1);return os.stock?.().then(setStock)}}/>)}
   {tab==='Purchase history'&&stock?.receipts?.length===0&&<p>No purchases recorded.</p>}
   {['Inventory','Purchase history'].includes(tab)&&!stock&&<p>Stock unavailable. Refresh to retry.</p>}
-  {tab==='Record purchases'&&owner&&os.inventoryImport&&<>
+  {tab==='Record purchases'&&owner&&previewReadOnly&&<p role="status">Read-only preview session. Direct purchase saving is disabled here — use https://pos.96degree.co.in.</p>}
+  {tab==='Record purchases'&&owner&&!previewReadOnly&&os.inventoryImport&&<>
    <p>Enter or upload purchases, then Save purchase. Stock and accounting update together. Use a valid Google owner session.</p>
    <InventoryImport purchaseOnly run={os.inventoryImport} refresh={()=>{bump(n=>n+1);return os.stock?.().then(setStock)}}/></>}
   {tab==='Dashboard'&&<section><h3>Commercial sales</h3>
@@ -338,7 +351,7 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   {stock&&<><label>Ingredients with available stock <meter min={0} max={stock.stock.length||1} value={stock.stock.filter(s=>s.quantity>0).length}/></label>
   <p>{stock.stock.filter(s=>s.quantity<=0).length} ingredients without usable stock</p></>}
   <p>{data.bills} current bills · {data.refunds} refunds · {data.held} held orders</p>
-  <p>Direct purchases enabled. {cashEnabled?'Cash checkout enabled.':'Cash checkout awaiting preflight.'}</p></section>}</main></div>;
+  <p>{previewReadOnly?'Read-only preview session. Billing and writes are disabled.':`Direct purchases enabled. ${cashEnabled?'Cash checkout enabled.':'Cash checkout awaiting preflight.'}`}</p></section>}</main></div>;
  const tabs=owner?['Dashboard','Cashier','Shifts','Catalogue','Inventory','Purchases',...(os.inventoryImport?['Record purchases']:[]),'Finance','Reports','Staff','Settings']:['Dashboard','Cashier','Shifts','Inventory','Purchases','Reports'];
  const shortage=stock?.stock.filter(i=>i.quantity<=0);
  const consolidated=manualRows&&stock?.purchaseFinance&&stock?.commercialFinance?consolidateCashFlow(manualRows,stock.purchaseFinance,stock.commercialFinance):undefined;
@@ -391,8 +404,13 @@ export function Operations({cashEnabled=false,ownerTools,readOnly=false,data,com
   try{setMenu(await command('billingMenu'))}catch{menuFailed(true)}finally{loadMenu(false)}
  }}>{loadingMenu?'Loading menu…':'Billing Menu Configuration'}</button>
  {menuError&&<p role="alert">Could not load the outlet menu. Check connectivity and retry.</p>}
- {menu&&os.saveMenuDisplay&&<MenuDisplaySettings {...menu} language={os.language} save={os.saveMenuDisplay} close={()=>setMenu(undefined)}/>}<p>Valayapatty · Owner MFA verified</p><p>WhatsApp receipt worker · {data.receiptWorker?'Enabled':'Off'}. Delivery requires consent and provider confirmation.</p>
- <p>PBOS exchange · {data.exchangeWorker?'Enabled':'Off'}. Check reconciliation separately.</p>
+ {menu&&os.saveMenuDisplay&&<MenuDisplaySettings {...menu} readOnly={previewReadOnly} language={os.language} save={os.saveMenuDisplay} close={()=>setMenu(undefined)}/>}<p>Valayapatty · Owner MFA verified</p>
+ <p>Purchase amendments: {capabilities?.purchaseAmendmentEnabled?'Enabled':'Disabled by server'}</p>
+ <p>Website menu sync: {capabilities?capabilities.websiteMenuSyncEnabled?'Enabled':'Disabled':'Not reported by server'}</p>
+ <p>WhatsApp receipt worker · {(capabilities?.metaReceiptsEnabled??data.receiptWorker)?'Enabled':'Off'}. Delivery requires consent and provider confirmation.</p>
+ <p>PBOS exchange · {(capabilities?.pbosExchangeEnabled??data.exchangeWorker)?'Enabled':'Off'}. Check reconciliation separately.</p>
+ <p>Loyalty: Unavailable (no backend endpoint)</p>
+ <p>Server backup &amp; recovery: Unavailable (no backend endpoint)</p>
  <p>Printer · {os.printer?os.printer.model+' / '+os.printer.width+' mm / '+os.printer.mode:'Unavailable'}. Use Test Print to confirm the connection.</p>
  {os.printer&&os.savePrinter?<><button onClick={()=>printer(true)}>Printer Settings</button>{showPrinter&&<PrinterSettings current={os.printer} save={os.savePrinter} close={()=>printer(false)}/>}</>:<p>Printer configuration unavailable.</p>}</>}
  </main></div>

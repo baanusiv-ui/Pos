@@ -1,12 +1,14 @@
-import { apiUrl } from './apiBase';
+import { apiUrl, type ServerCapabilities } from './apiBase';
+export type { ServerCapabilities };
 
 /**
- * Centralized typed API client for the authoritative Paanagam Supabase runtime.
+ * Centralized typed API client for the authoritative Paanagam Supabase runtime
+ * (reference: baanusiv-ui/paanagam-ai-pos PR #129, docs/openapi.pos-backend.yaml).
  *
  * Every request:
  *  - Resolves through apiUrl() (Render backend in preview/non-approved origins;
  *    same-origin on https://pos.96degree.co.in and https://paanagam-pos-supabase-candidate.onrender.com)
- *  - Sends credentials: 'include' for PR #132 / CHIPS partitioned cookie compatibility
+ *  - Sends credentials: 'include' for partitioned CHIPS preview cookie compatibility
  *  - Uses cache: 'no-store' so auth, finance, and inventory data are never cached
  *  - Requires zero backend secrets in the browser
  */
@@ -27,6 +29,7 @@ export type SessionResponse = {
   cashRelease?: boolean;
   ownerTools?: boolean;
   adminReady?: boolean;
+  previewReadOnly?: boolean;
   role?: string;
   aal?: string;
   authenticationMethod?: string;
@@ -34,6 +37,41 @@ export type SessionResponse = {
   ownerEnrollment?: boolean;
   enroll?: boolean;
   pending?: boolean;
+};
+
+export type PurchaseAmendmentPreviewInput = {
+  receiptId: string;
+  expectedTotalPaise: number;
+  correctedTotalPaise: number;
+  reason: string;
+};
+
+export type PurchaseAmendmentPreviewResult = {
+  status: 'preview_only' | 'manual_review';
+  receiptId?: string;
+  payment?: string;
+  ingredientId?: string;
+  originalQty?: number;
+  remainingQty?: number;
+  consumedQty?: number;
+  unit?: string;
+  originalTotalPaise?: number;
+  correctedTotalPaise?: number;
+  inventoryReductionPaise?: number;
+  consumedCostReductionPaise?: number;
+  totalAdjustmentPaise?: number;
+  canPost?: boolean;
+  token?: string;
+  message: string;
+};
+
+export type PurchaseAmendmentSaveInput = PurchaseAmendmentPreviewInput & {
+  token: string;
+};
+
+export type PurchaseAmendmentSaveResult = {
+  status: 'saved';
+  receiptId: string;
 };
 
 export type CashierOp =
@@ -97,7 +135,9 @@ export type OwnerAdminOp =
   | 'sheetPull'
   | 'recipeDraftSnapshot'
   | 'receiptReadiness'
-  | 'sendDemoReceipt';
+  | 'sendDemoReceipt'
+  | 'purchaseAmendmentPreview'
+  | 'purchaseAmendmentSave';
 
 export type FinanceOp = 'list' | 'audit' | 'attachment' | 'create' | 'reverse';
 
@@ -204,4 +244,57 @@ export async function callCandidateFinance<T = unknown>(
   const response = await posFetch(endpoint, { method: 'POST', token, body: { op, input }, signal });
   const body = (await response.json().catch(() => ({ ok: false }))) as ApiEnvelope<T>;
   return { status: response.status, ok: response.ok && body.ok === true, body };
+}
+
+export function isValidPurchaseAmendmentRequest(input: unknown): input is PurchaseAmendmentPreviewInput {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const v = input as Record<string, unknown>;
+  return (
+    Object.keys(v).length === 4 &&
+    Object.keys(v).every(k => ['receiptId', 'expectedTotalPaise', 'correctedTotalPaise', 'reason'].includes(k)) &&
+    typeof v.receiptId === 'string' &&
+    /^[A-Za-z0-9_-]{1,256}$/.test(v.receiptId) &&
+    typeof v.expectedTotalPaise === 'number' &&
+    Number.isSafeInteger(v.expectedTotalPaise) &&
+    v.expectedTotalPaise > 0 &&
+    typeof v.correctedTotalPaise === 'number' &&
+    Number.isSafeInteger(v.correctedTotalPaise) &&
+    v.correctedTotalPaise > 0 &&
+    v.correctedTotalPaise < v.expectedTotalPaise &&
+    typeof v.reason === 'string' &&
+    v.reason.trim().length >= 3 &&
+    v.reason.length <= 500
+  );
+}
+
+export function isValidPurchaseAmendmentSave(input: unknown): input is PurchaseAmendmentSaveInput {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const { token, ...request } = input as Record<string, unknown>;
+  return typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && isValidPurchaseAmendmentRequest(request);
+}
+
+export async function previewPurchaseAmendment(
+  token: string,
+  input: PurchaseAmendmentPreviewInput,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: ApiEnvelope<PurchaseAmendmentPreviewResult> }> {
+  if (!isValidPurchaseAmendmentRequest(input)) {
+    throw new PosApiError(
+      'Enter a valid corrected total lower than the original invoice amount and a reason (3–500 characters).',
+      400,
+      'INVALID_AMENDMENT_INPUT',
+    );
+  }
+  return callCandidateOwnerAdmin<PurchaseAmendmentPreviewResult>(token, 'purchaseAmendmentPreview', input, signal);
+}
+
+export async function savePurchaseAmendment(
+  token: string,
+  input: PurchaseAmendmentSaveInput,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: ApiEnvelope<PurchaseAmendmentSaveResult> }> {
+  if (!isValidPurchaseAmendmentSave(input)) {
+    throw new PosApiError('Valid server preview confirmation token required before saving.', 400, 'INVALID_AMENDMENT_TOKEN');
+  }
+  return callCandidateOwnerAdmin<PurchaseAmendmentSaveResult>(token, 'purchaseAmendmentSave', input, signal);
 }

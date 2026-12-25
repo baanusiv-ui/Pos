@@ -11,6 +11,8 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "test:frontend": "vitest run --config vitest.frontend.config.ts",
+    "test:backend-rehearsal": "vitest run --config vitest.backend.config.ts",
     "check:zero-firebase": "node scripts/check-zero-firebase.mjs"
   },
   "dependencies": {

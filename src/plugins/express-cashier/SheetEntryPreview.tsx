@@ -60,7 +60,7 @@ export function previewRows(module:Module,lines:unknown[][]){
  });
 }
 
-export function SheetEntryPreview({token,command}:{token:()=>Promise<string|null>;command:(op:string,input?:unknown)=>Promise<any>}){
+export function SheetEntryPreview({token,command,readOnly=false}:{readOnly?:boolean;token:()=>Promise<string|null>;command:(op:string,input?:unknown)=>Promise<any>}){
  const [module,setModule]=useState<Module>('Products');
  const [source,setSource]=useState('');
  const [busy,setBusy]=useState(false);
@@ -136,7 +136,7 @@ export function SheetEntryPreview({token,command}:{token:()=>Promise<string|null
   finally{setBusy(false)}
  }
  async function approvePrices(){
-  if(module!=='Products'||!preview||!pricePlan||busy)return;
+  if(module!=='Products'||!preview||!pricePlan||busy||readOnly)return;
   const plan=pricePlan;
   if(!window.confirm('Save '+plan.changes.length+' reviewed selling-price changes? Each item is saved separately.'))return;
   setBusy(true);setError('');setPricePlan(null);setPostingResult('');
@@ -168,7 +168,7 @@ export function SheetEntryPreview({token,command}:{token:()=>Promise<string|null
   finally{setBusy(false)}
  }
  async function saveBomDrafts(){
-  if(!bomReview||busy||!window.confirm('Save these immutable BOM draft versions? Existing approved recipes and billing will not change.'))return;
+  if(!bomReview||busy||readOnly||!window.confirm('Save these immutable BOM draft versions? Existing approved recipes and billing will not change.'))return;
   setBusy(true);setError('');setPostingResult('');
   try{
    const response=await adminRequest(token,'saveBomDrafts',{drafts:bomReview.drafts,requestId:bomReview.requestId,token:bomReview.token});
@@ -202,7 +202,7 @@ export function SheetEntryPreview({token,command}:{token:()=>Promise<string|null
   finally{setBusy(false)}
  }
  async function approvePurchases(){
-  if(!receiptReview||busy)return;
+  if(!receiptReview||busy||readOnly)return;
   if(!window.confirm('Post these reviewed actual purchase invoices and their FIFO and finance entries?'))return;
   const review=receiptReview;
   setBusy(true);setError('');setReceiptReview(null);
@@ -249,21 +249,21 @@ export function SheetEntryPreview({token,command}:{token:()=>Promise<string|null
    {module==='Products'&&<section>
     <p>To change an existing opening-catalogue price, enter its exact ID, name and category and mark Action as UPDATE_PRICE. REVIEW rows are not saved. New products use the separate disabled-product creation review above. BOM activation is not available here.</p>
     <button type="button" disabled={busy||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewPrices()}>Review price updates</button>
-    {pricePlan&&<><p>Catalogue revision {pricePlan.version}. Saves are individually audited, not an atomic batch; an error stops remaining updates.</p><ul>{pricePlan.changes.map(p=><li key={p.id}>{p.name} · {p.before===null?'Unset':'₹'+(p.before/100).toFixed(2)} → ₹{(p.after/100).toFixed(2)}</li>)}</ul><button type="button" disabled={busy} onClick={()=>void approvePrices()}>Approve and save reviewed prices</button></>}
+    {pricePlan&&<><p>Catalogue revision {pricePlan.version}. Saves are individually audited, not an atomic batch; an error stops remaining updates.</p><ul>{pricePlan.changes.map(p=><li key={p.id}>{p.name} · {p.before===null?'Unset':'₹'+(p.before/100).toFixed(2)} → ₹{(p.after/100).toFixed(2)}</li>)}</ul><button type="button" disabled={busy||readOnly} onClick={()=>void approvePrices()}>Approve and save reviewed prices</button></>}
    </section>}
    {module==='Recipes'&&<section>
     <p>Draft ingredient cost based on verified posted purchases only. Enter actual gross ingredient quantities and whole-number yield portions. No loss factors, energy, labour, packaging or stock approval are inferred. Suggested price = ingredient cost × 3; owner decides the selling price.</p>
     <button type="button" disabled={busy||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewRecipeCosts()}>Calculate draft recipe costs</button>
     <p>For draft saving, mark all ingredient lines of a complete new version NEW. A saved draft does not replace an approved BOM.</p>
-    <button type="button" disabled={busy||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewBomDrafts()}>Server review for BOM draft</button>
-    {bomReview&&<><ul>{bomReview.drafts.map(d=><li key={d.productId}>{d.productId} · Version {d.version} · Yield {d.yieldPortions}<ul>{d.lines.map(l=><li key={l.ingredientId}>{l.ingredientId} · {l.quantity} {l.unit}</li>)}</ul></li>)}</ul><button type="button" disabled={busy} onClick={()=>void saveBomDrafts()}>Confirm and save BOM drafts</button></>}
+    <button type="button" disabled={busy||readOnly||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewBomDrafts()}>Server review for BOM draft</button>
+    {bomReview&&<><ul>{bomReview.drafts.map(d=><li key={d.productId}>{d.productId} · Version {d.version} · Yield {d.yieldPortions}<ul>{d.lines.map(l=><li key={l.ingredientId}>{l.ingredientId} · {l.quantity} {l.unit}</li>)}</ul></li>)}</ul><button type="button" disabled={busy||readOnly} onClick={()=>void saveBomDrafts()}>Confirm and save BOM drafts</button></>}
     {costing&&<table><thead><tr><th>Product / version</th><th>Ingredient cost per portion</th><th>Suggested price</th><th>Current price</th><th>Review</th></tr></thead><tbody>{costing.map(r=><tr key={JSON.stringify([r.id,r.version])}><td>{r.name} / {r.version}</td><td>{r.ingredientCostPaise===null?'Pending':'₹'+(r.ingredientCostPaise/100).toFixed(2)}</td><td>{r.suggestedPricePaise===null?'Pending':'₹'+(r.suggestedPricePaise/100).toFixed(2)}</td><td>{r.currentPricePaise===null?'Unknown':'₹'+(r.currentPricePaise/100).toFixed(2)}</td><td>{r.issues.join('; ')||'Draft costing only'}</td></tr>)}</tbody></table>}
    </section>}
    {module==='Purchases'&&<section>
     <p>Import invoices sharing one actual payment method. POS generates lot IDs; external batch identifiers are not supported. Review exact invoice details before posting.</p>
-    <label>Actual payment method <select value={payment} disabled={busy} onChange={e=>{setPayment(e.target.value);setReceiptReview(null)}}><option value="">Select payment</option>{['CASH','UPI','BANK','CREDIT'].map(v=><option key={v}>{v}</option>)}</select></label>
-    <button type="button" disabled={busy||!payment||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewPurchases()}>Review purchases in POS</button>
-    {receiptReview&&<><p>Server-validated total: ₹{(receiptReview.totalPaise/100).toFixed(2)}</p><ul>{receiptReview.invoices.map((invoice,i)=><li key={i}>{invoice.supplier} · {invoice.invoiceNumber} · {invoice.invoiceDate} · {invoice.payment} · ₹{(invoice.totalPaise/100).toFixed(2)}<ul>{invoice.lines.map((line,j)=><li key={j}>{line.name} · {line.quantity} {line.purchaseUnit} × ₹{line.rate} = ₹{(line.netPaise/100).toFixed(2)}{line.expiryDate?' · Expiry '+line.expiryDate:''}</li>)}</ul></li>)}</ul><button type="button" disabled={busy} onClick={()=>void approvePurchases()}>Approve and post purchases</button></>}
+    <label>Actual payment method <select value={payment} disabled={busy||readOnly} onChange={e=>{setPayment(e.target.value);setReceiptReview(null)}}><option value="">Select payment</option>{['CASH','UPI','BANK','CREDIT'].map(v=><option key={v}>{v}</option>)}</select></label>
+    <button type="button" disabled={busy||readOnly||!payment||preview.some(r=>r.errors.length>0)} onClick={()=>void reviewPurchases()}>Review purchases in POS</button>
+    {receiptReview&&<><p>Server-validated total: ₹{(receiptReview.totalPaise/100).toFixed(2)}</p><ul>{receiptReview.invoices.map((invoice,i)=><li key={i}>{invoice.supplier} · {invoice.invoiceNumber} · {invoice.invoiceDate} · {invoice.payment} · ₹{(invoice.totalPaise/100).toFixed(2)}<ul>{invoice.lines.map((line,j)=><li key={j}>{line.name} · {line.quantity} {line.purchaseUnit} × ₹{line.rate} = ₹{(line.netPaise/100).toFixed(2)}{line.expiryDate?' · Expiry '+line.expiryDate:''}</li>)}</ul></li>)}</ul><button type="button" disabled={busy||readOnly} onClick={()=>void approvePurchases()}>Approve and post purchases</button></>}
    </section>}
    <div style={{overflowX:'auto'}}><table><thead><tr><th>Row</th>{schemas[module].headers.map(h=><th key={h}>{h}</th>)}<th>Preview</th><th>POS reference review</th></tr></thead><tbody>{preview.map((r,rowIndex)=><tr key={r.row}><td>{r.row}</td>{r.cells.map((v,i)=><td key={i}><input aria-label={schemas[module].headers[i]+' row '+r.row} disabled={busy} value={v} onChange={e=>changeCell(rowIndex,i,e.target.value)}/></td>)}<td>{r.errors.join('; ')||'Format OK'}</td><td>{referenceNotes[r.row]??'Not checked'}</td></tr>)}</tbody></table></div></>}
  </section>;

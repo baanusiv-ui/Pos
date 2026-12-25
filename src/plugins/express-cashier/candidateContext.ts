@@ -37,7 +37,11 @@ type Context=Omit<RegisterState,'sessionUser'> & {
  resumeHeldBill:(id:string)=>Promise<boolean>;deleteHeldBill:(id:string)=>void;
  completePosSale:(v:Cart & {txId:string;splits:PaymentSplit[];phone:string|null})=>Promise<{ok:boolean;sale?:Sale;error?:string}>;
  sendWhatsAppReceipt:(v:Parameters<Legacy['sendWhatsAppReceipt']>[0])=>Promise<{ok:boolean;item?:{status:string}}>;
- amendPurchaseReceipt?:(receiptId:string, correctedTotalPaise:number, reason:string)=>{ok:boolean; error?:string};
+ previewReadOnly?:boolean;
+ ownerTools?:boolean;
+ capabilities?:import('../../lib/apiBase').ServerCapabilities;
+ purchaseAmendmentPreview?:(input:import('../../lib/posApiClient').PurchaseAmendmentPreviewInput)=>Promise<import('../../lib/posApiClient').PurchaseAmendmentPreviewResult>;
+ purchaseAmendmentSave?:(input:import('../../lib/posApiClient').PurchaseAmendmentSaveInput)=>Promise<import('../../lib/posApiClient').PurchaseAmendmentSaveResult>;
 };
 export const RegisterContext=createContext<Context|null>(null);
 export function useBusinessOS(){

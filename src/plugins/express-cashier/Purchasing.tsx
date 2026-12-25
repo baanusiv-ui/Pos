@@ -8,7 +8,7 @@ export function Purchasing({data,reload}:{data:Stock;reload:(s:Stock)=>void}){
  const [busy,lock]=useState(false),[message,report]=useState('');
  const manager=['OWNER','BRANCH_MANAGER'].includes(os.sessionUser.role);
  async function send(input:object,form?:HTMLFormElement){
-  if(busy||!os.purchase||!os.stock)return;
+  if(busy||os.previewReadOnly||!os.purchase||!os.stock)return;
   lock(true);report('');
   try{
    await os.purchase({...input,revision:data.revision});
@@ -18,7 +18,7 @@ export function Purchasing({data,reload}:{data:Stock;reload:(s:Stock)=>void}){
   }catch{report('Could not confirm this change. Reopen Stock and check the order number, amounts and independent approval.');}
   finally{lock(false);}
  }
- const disabled=busy||!os.isOnline;
+ const disabled=busy||!os.isOnline||os.previewReadOnly===true;
  return <section>
  <p role="status">{message}</p>
  {manager&&<details><summary>Add supplier</summary>
