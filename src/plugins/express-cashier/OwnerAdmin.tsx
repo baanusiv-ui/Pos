@@ -60,7 +60,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
  if(tab==='Finance')return <OwnerFinance readOnly={previewReadOnly} admin={finance} token={token} logout={logout} openRegister={back}/>;
  return <div className={module?"owner-editor":"xc-root ops"}>{!module&&<>
   <header><strong>Owner administration · Valayapatty</strong><button onClick={logout}>Sign out</button></header>
-  <nav style={{display:'flex',flexWrap:'wrap',gap:8,overflow:'visible'}}>{['Catalogue','Recipe drafts','Inventory','Suppliers','Staff','Finance','Settings'].map(t=>
+  <nav style={{display:'flex',flexWrap:'wrap',gap:8,overflow:'visible'}}>{['Catalogue','Recipe drafts','Inventory','Purchases','Suppliers','Staff','Finance','Settings'].map(t=>
    <button key={t} style={{whiteSpace:'normal',flex:'0 0 auto',padding:'10px 14px'}} disabled={busy} aria-pressed={t===tab} onClick={()=>select(t)}>{t}</button>)}</nav>
   </>}
   <div><h2>{tab}</h2>
@@ -68,9 +68,9 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    <p role="status">{note}</p>
    {tab==='Catalogue'&&<OpeningCatalogue admin readOnly={previewReadOnly} command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
    {tab==='Recipe drafts'&&<><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
-   {tab==='Inventory'&&(previewReadOnly
+   {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
-    :<InventoryImport run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
+    :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
    {tab==='Staff'&&<OutletStaff admin readOnly={previewReadOnly} command={command}/>}
    {tab==='Suppliers'&&stock&&<><form onSubmit={async e=>{
     e.preventDefault();if(busy||previewReadOnly)return;
