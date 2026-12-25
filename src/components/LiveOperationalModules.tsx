@@ -626,7 +626,7 @@ export const LiveMenuView: React.FC = () => {
             <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
               {filtered.map(p => {
                 const costing = costingByProduct.get(p.id) ?? (p.recipeId ? costingByRecipe.get(p.recipeId) : undefined);
-                const linked = Boolean(p.recipeId || costing);
+                const linked = costing?.bomLinked === true;
                 return (
                   <tr key={p.id}>
                     <td className="px-4 py-2.5 font-mono-tabular">{p.sku || p.id}</td>
@@ -794,7 +794,7 @@ export const LiveRecipesBomView: React.FC = () => {
   if (!live) return null;
   const review = live.ownerReview.data?.review;
   const costingItems = (live.recipeCosting.data?.items ?? []).filter(
-    r => !query.trim() || r.name.toLowerCase().includes(query.toLowerCase()) || r.productId.toLowerCase().includes(query.toLowerCase()) || r.recipeId.toLowerCase().includes(query.toLowerCase()),
+    r => !query.trim() || r.name.toLowerCase().includes(query.toLowerCase()) || r.productId.toLowerCase().includes(query.toLowerCase()) || (r.recipeId ?? '').toLowerCase().includes(query.toLowerCase()),
   );
   const masters = review?.masters ?? [];
   const filteredMasters = masters.filter(m => !query.trim() || m.name.toLowerCase().includes(query.toLowerCase()) || m.id.toLowerCase().includes(query.toLowerCase()));
@@ -832,7 +832,7 @@ export const LiveRecipesBomView: React.FC = () => {
                 </tr>
               ) : (
                 costingItems.map(r => (
-                  <tr key={r.recipeId}>
+                  <tr key={JSON.stringify([r.productId, r.recipeId])}>
                     <td className="px-4 py-2.5 font-medium">{r.name}</td>
                     <td className="px-4 py-2.5 text-right font-mono-tabular">
                       {r.currentSellingPricePaise > 0 ? formatINR(r.currentSellingPricePaise) : '—'}
