@@ -24,9 +24,11 @@ export function InventoryImport({
   refresh,
   previewOnly = false,
   purchaseOnly = false,
+  ingredientOnly = false,
 }: {
   previewOnly?: boolean;
   purchaseOnly?: boolean;
+  ingredientOnly?: boolean;
   run: (v?: unknown) => Promise<any>;
   refresh: () => unknown;
 }) {
@@ -55,7 +57,7 @@ export function InventoryImport({
         store.current = cache;
         if (saved) {
           edit(saved);
-          pick(purchaseOnly ? purchaseTab : previewOnly || saved.ingredients.length ? masterTab : purchaseTab);
+          pick(purchaseOnly ? purchaseTab : ingredientOnly || previewOnly || saved.ingredients.length ? masterTab : purchaseTab);
           report('Draft restored on this browser. Validate again before posting.');
         }
       } catch {
@@ -101,9 +103,12 @@ export function InventoryImport({
     warn('');
     tell('');
     try {
-      if (confirm && (previewOnly || (purchaseOnly && master))) return;
+      if (previewOnly || (purchaseOnly && master) || (ingredientOnly && !master)) return;
       const step=inventoryStep(draft, active);
-      const result = !master&&!previewOnly&&!confirm ? await savePurchase(run,step) : await run({ draft: step, confirm });
+      let result = !master&&!previewOnly&&!confirm ? await savePurchase(run,step) : await run({ draft: step, confirm });
+      if(master && ingredientOnly && !confirm && !result.error && !result.posted && typeof result.token==='string' && result.added?.length===1 && result.review?.length===0 && draft.ingredients.length===1){
+        result=await run({draft:step,confirm:result.token});
+      }
       if (result.error) {
         warn(result.error);
         show(undefined);
@@ -112,7 +117,7 @@ export function InventoryImport({
       if (result.posted) {
         change(inventoryStep(draft, other));
         tell('Saved successfully · ' + result.posted.slice(0, 12));
-        if (master && !previewOnly) pick(purchaseTab);
+        if (master && !previewOnly && !ingredientOnly) pick(purchaseTab);
         try { await load(); await refresh(); } catch { warn('Purchase saved. Refresh to view the updated stock and history.'); }
       } else show(result);
     } catch {
@@ -302,7 +307,7 @@ export function InventoryImport({
     <section>
       <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0 }}>
         <div className="xc-actions" style={{ flexWrap: 'wrap' }}>
-          {[...(purchaseOnly ? [] : [masterTab]), ...(previewOnly ? [] : [purchaseTab,'Suppliers','FIFO Stock','Import History'])].map((t) => (
+          {[...(purchaseOnly ? [] : [masterTab]), ...(previewOnly || ingredientOnly ? [] : [purchaseTab,'Suppliers','FIFO Stock','Import History'])].map((t) => (
             <button
               className={tab === t ? "xc-primary" : undefined}
               aria-pressed={tab === t}
@@ -381,7 +386,7 @@ export function InventoryImport({
                   {roster.rows.filter(r=>ingredientKey(r.name).includes(ingredientKey(filter))).map(({name,item,reason,canDraft,needsDecision})=>{
                     const staged=draft.ingredients.some(r=>ingredientKey(r[1])===ingredientKey(name));
                     return <p key={name}><b>{name}</b> · {item ? item.id+' · '+(item.storageUnit||item.unit) : reason}
-                      {item&&<button type="button" onClick={()=>{
+                      {item&&!ingredientOnly&&<button type="button" onClick={()=>{
                         change({...draft,purchases:[...draft.purchases,['','','','',item.id,item.name,'','','','','','']]});
                         pick(purchaseTab);
                       }}>Add purchase line</button>}
@@ -436,7 +441,7 @@ export function InventoryImport({
                 )}
                 {!preview && draft[active].length > 0 && !previewOnly && (
                   <button className="xc-primary" onClick={() => submit()}>
-                    {master ? 'Validate and preview' : 'Save purchase'}
+                    {master ? ingredientOnly?'Save ingredient':'Validate and preview' : 'Save purchase'}
                   </button>
                 )}
                 {!preview && draft[active].length > 0 && previewOnly && (
