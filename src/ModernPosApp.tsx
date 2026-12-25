@@ -152,9 +152,9 @@ const HeritageShell: React.FC<{
       <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 border-b border-[#E6DDD0] dark:border-[#2E2422] bg-white/85 dark:bg-[#1D1716]/85 backdrop-blur">
         <div className="flex min-w-0 items-center gap-3">
           <img
-            src={brandLogo}
+            src="/assets/aistudio/llogo1_de1b80dd.jpg"
             alt="Paanagam Café emblem"
-            className="w-9 h-9 shrink-0 rounded-lg object-cover border border-[#D99B26]/40"
+            className="w-10 h-10 shrink-0 rounded-lg object-contain bg-white p-0.5 border border-[#D99B26]/40"
           />
           <div className="min-w-0">
             <span className="font-display text-lg font-bold text-[#6B1D2F] dark:text-[#EAB344] block leading-tight">

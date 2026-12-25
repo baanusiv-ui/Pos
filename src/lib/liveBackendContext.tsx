@@ -34,6 +34,17 @@ export interface ResourceState<T> {
   httpStatus?: number;
 }
 
+export interface LiveShiftHistoryItem {
+  closed: string;
+  opened?: string;
+  openingCashPaise?: number;
+  closingCashPaise?: number;
+  variance: number;
+  petty: number;
+  counted: boolean;
+  reviewed: boolean;
+}
+
 export interface LiveWorkspaceOverview {
   trialApproved?: boolean;
   version: string;
@@ -45,20 +56,17 @@ export interface LiveWorkspaceOverview {
   refunds: number;
   revenue: number;
   cost: number;
+  pettyCashFloatPaise?: number;
   active?: {
     id: string;
     opened: string;
     name: string;
     own: boolean;
     cashier: boolean;
+    openingCashPaise?: number;
+    openingPettyCashPaise?: number;
   };
-  history: {
-    closed: string;
-    variance: number;
-    petty: number;
-    counted: boolean;
-    reviewed: boolean;
-  }[];
+  history: LiveShiftHistoryItem[];
 }
 
 export interface LiveBillingMenu {
@@ -202,6 +210,91 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v && typeof v === 'object' && !Array.isArray(v));
 }
 
+function asFiniteNumber(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+/**
+ * Parses the authoritative Render/Supabase `POST /api/candidate/cashier` (`op: 'workspace'`)
+ * result envelope. Production returns `{ sessionUser, branches, activeShift?, overview: { ... } }`
+ * (nested `overview`), while legacy callers may pass a flat `Overview` directly.
+ * Never fabricates ₹0 for missing opening cash fields.
+ */
+export function parseWorkspaceOverview(raw: unknown): LiveWorkspaceOverview | null {
+  if (!isObject(raw)) return null;
+  const nested = isObject(raw.overview) ? raw.overview : raw;
+  if (!Array.isArray(nested.history)) return null;
+  const revenue = asFiniteNumber(nested.revenue);
+  const cost = asFiniteNumber(nested.cost);
+  const bills = asFiniteNumber(nested.bills);
+  const refunds = asFiniteNumber(nested.refunds);
+  const held = asFiniteNumber(nested.held);
+  if (revenue === undefined || cost === undefined || bills === undefined || refunds === undefined || held === undefined) {
+    return null;
+  }
+
+  const activeShiftObj = isObject(raw.activeShift) ? raw.activeShift : undefined;
+  const activeRaw = isObject(nested.active) ? nested.active : undefined;
+  const active = activeRaw && typeof activeRaw.id === 'string' && typeof activeRaw.opened === 'string'
+    ? {
+        id: activeRaw.id,
+        opened: activeRaw.opened,
+        name: typeof activeRaw.name === 'string' ? activeRaw.name : activeRaw.id,
+        own: activeRaw.own === true,
+        cashier: activeRaw.cashier === true,
+        openingCashPaise: asFiniteNumber(activeRaw.openingCashPaise) ?? asFiniteNumber(activeShiftObj?.openingCashPaise),
+        openingPettyCashPaise:
+          asFiniteNumber(activeRaw.openingPettyCashPaise) ?? asFiniteNumber(activeShiftObj?.openingPettyCashPaise),
+      }
+    : activeShiftObj && typeof activeShiftObj.id === 'string' && typeof activeShiftObj.openedAt === 'string'
+      ? {
+          id: activeShiftObj.id,
+          opened: activeShiftObj.openedAt,
+          name: typeof activeShiftObj.cashierName === 'string' ? activeShiftObj.cashierName : activeShiftObj.id,
+          own: false,
+          cashier: true,
+          openingCashPaise: asFiniteNumber(activeShiftObj.openingCashPaise),
+          openingPettyCashPaise: asFiniteNumber(activeShiftObj.openingPettyCashPaise),
+        }
+      : undefined;
+
+  const branchesArr = Array.isArray(raw.branches) ? raw.branches : [];
+  const firstBranch = isObject(branchesArr[0]) ? branchesArr[0] : undefined;
+  const pettyCashFloatPaise =
+    asFiniteNumber(firstBranch?.pettyCashFloatPaise) ?? asFiniteNumber(nested.pettyCashFloatPaise);
+
+  const history: LiveShiftHistoryItem[] = [];
+  for (const row of nested.history) {
+    if (!isObject(row) || typeof row.closed !== 'string') continue;
+    history.push({
+      closed: row.closed,
+      opened: typeof row.opened === 'string' ? row.opened : undefined,
+      openingCashPaise: asFiniteNumber(row.openingCashPaise),
+      closingCashPaise: asFiniteNumber(row.closingCashPaise),
+      variance: asFiniteNumber(row.variance) ?? 0,
+      petty: asFiniteNumber(row.petty) ?? 0,
+      counted: row.counted === true,
+      reviewed: row.reviewed === true,
+    });
+  }
+
+  return {
+    trialApproved: typeof nested.trialApproved === 'boolean' ? nested.trialApproved : undefined,
+    version: typeof nested.version === 'string' ? nested.version : '',
+    issue: typeof nested.issue === 'string' ? nested.issue : '',
+    receiptWorker: nested.receiptWorker === true,
+    exchangeWorker: nested.exchangeWorker === true,
+    held,
+    bills,
+    refunds,
+    revenue,
+    cost,
+    pettyCashFloatPaise,
+    active,
+    history,
+  };
+}
+
 export const LiveBackendProvider: React.FC<{
   token: TokenProvider;
   role: UserRole;
@@ -287,7 +380,7 @@ export const LiveBackendProvider: React.FC<{
     const runCashierOp = async <T,>(
       op: string,
       input: unknown | undefined,
-      validate: (val: unknown) => val is T,
+      parse: (val: unknown) => T | null,
       setter: React.Dispatch<React.SetStateAction<ResourceState<T>>>,
       label: string,
     ) => {
@@ -306,12 +399,13 @@ export const LiveBackendProvider: React.FC<{
           setter({ status: 'error', data: null, error: `${label} returned an invalid envelope.` });
           return;
         }
-        if (!validate(body.result)) {
+        const parsed = parse(body.result);
+        if (parsed === null) {
           setter({ status: 'error', data: null, error: `${label} returned an unexpected schema.` });
           return;
         }
         anySuccess = true;
-        setter({ status: 'ready', data: body.result, error: null });
+        setter({ status: 'ready', data: parsed, error: null });
       } catch (err) {
         if (signal.aborted) return;
         setter({
@@ -421,42 +515,42 @@ export const LiveBackendProvider: React.FC<{
       runCashierOp<LiveWorkspaceOverview>(
         'workspace',
         undefined,
-        (v): v is LiveWorkspaceOverview => isObject(v) && typeof v.version === 'string' && Array.isArray(v.history),
+        parseWorkspaceOverview,
         setWorkspace,
         'Register workspace',
       ),
       runCashierOp<LiveBillingMenu>(
         'billingMenu',
         undefined,
-        (v): v is LiveBillingMenu => isObject(v) && Array.isArray(v.products),
+        (v) => (isObject(v) && Array.isArray(v.products) ? (v as unknown as LiveBillingMenu) : null),
         setBillingMenu,
         'Billing menu',
       ),
       runCashierOp<LiveStockPayload>(
         'stock',
         undefined,
-        (v): v is LiveStockPayload => isObject(v) && Array.isArray(v.stock) && Array.isArray(v.suppliers),
+        (v) => (isObject(v) && Array.isArray(v.stock) && Array.isArray(v.suppliers) ? (v as unknown as LiveStockPayload) : null),
         setStock,
         'Inventory & purchasing',
       ),
       runCashierOp<LiveOwnerReview>(
         'ownerReview',
         undefined,
-        (v): v is LiveOwnerReview => isObject(v) && Array.isArray(v.fifo),
+        (v) => (isObject(v) && Array.isArray(v.fifo) ? (v as unknown as LiveOwnerReview) : null),
         setOwnerReview,
         'Recipes, BOM & FIFO review',
       ),
       runCashierOp<LiveStaffMember[]>(
         'ownerReview',
         { section: 'staff' },
-        (v): v is LiveStaffMember[] => Array.isArray(v),
+        (v) => (Array.isArray(v) ? (v as LiveStaffMember[]) : null),
         setStaff,
         'Outlet staff roster',
       ),
       runCashierOp<LiveMovementRow[]>(
         'movements',
         undefined,
-        (v): v is LiveMovementRow[] => Array.isArray(v),
+        (v) => (Array.isArray(v) ? (v as LiveMovementRow[]) : null),
         setMovements,
         'Stock movements',
       ),

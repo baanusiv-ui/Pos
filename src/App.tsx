@@ -727,7 +727,7 @@ export default function App() {
                 className="flex items-center gap-1.5 rounded-lg bg-[#6B1D2F] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0"
               >
                 <CreditCard className="w-3.5 h-3.5" />
-                Open POS
+                {liveBackend?.previewReadOnly ? 'POS Grid' : 'Open POS'}
               </button>
             )}
           </div>

@@ -24,9 +24,9 @@ import {
   handleNumpadKey,
   type NumpadState,
 } from '../plugins/express-cashier/numpadEngine';
+import { callCandidateCashier } from '../lib/posApiClient';
+import { billingCategory, displayedProducts } from '../services/menuDisplay';
 import type { Product } from '../types/domain';
-
-const GRID_SLOTS = 24; // 4 rows x 6 columns landscape 1024x768
 
 interface LiveCartLine {
   product: Product;
@@ -35,31 +35,16 @@ interface LiveCartLine {
   code: string;
 }
 
-interface LocalHeldPreview {
+interface ServerHeldBill {
   id: string;
   label: string;
-  createdAt: string;
-  lines: LiveCartLine[];
+  createdAt?: string;
+  lines: { productId: string; quantity: number }[];
 }
 
-function getSlotProducts(products: Product[], slotOrder?: string[]): (Product | null)[] {
-  const byId = new Map(products.map(p => [p.id, p]));
-  const ordered: Product[] = [];
-  if (Array.isArray(slotOrder)) {
-    for (const id of slotOrder) {
-      const found = byId.get(id);
-      if (found && !ordered.some(o => o.id === found.id)) {
-        ordered.push(found);
-      }
-    }
-  }
-  for (const p of products) {
-    if (!ordered.some(o => o.id === p.id)) {
-      ordered.push(p);
-    }
-  }
-  const slots: (Product | null)[] = ordered.slice(0, GRID_SLOTS);
-  while (slots.length < GRID_SLOTS) slots.push(null);
+function getSlotProducts(products: Product[], totalSlots: number): (Product | null)[] {
+  const slots: (Product | null)[] = products.slice(0, totalSlots);
+  while (slots.length < totalSlots) slots.push(null);
   return slots;
 }
 
@@ -73,45 +58,55 @@ export const LiveCashierView: React.FC = () => {
   const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CASH' | 'CARD' | 'SPLIT'>('CASH');
   const [lines, setLines] = useState<LiveCartLine[]>([]);
-  const [heldBills, setHeldBills] = useState<LocalHeldPreview[]>([]);
+  const [heldBills, setHeldBills] = useState<ServerHeldBill[]>([]);
   const [showHeld, setShowHeld] = useState(false);
   const [showKeypad, setShowKeypad] = useState(true);
   const [numpad, setNumpad] = useState<NumpadState>(() => createNumpadState());
   const [feedback, setFeedback] = useState<string>('');
+  const [busy, setBusy] = useState(false);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const canMutate = live?.canMutate === true;
   const readOnly = !canMutate;
-  const products = live?.billingMenu.data?.products ?? [];
+  const rawProducts = live?.billingMenu.data?.products ?? [];
   const menuDisplay = live?.billingMenu.data?.display;
+  const gridRows = Math.min(6, Math.max(2, menuDisplay?.rows ?? 4));
+  const gridCols = Math.min(8, Math.max(3, menuDisplay?.columns ?? 6));
+  const totalSlots = gridRows * gridCols;
   const activeShift = live?.workspace.data?.active;
   const isShiftOpen = Boolean(activeShift?.id);
 
+  const products = useMemo(
+    () => displayedProducts(rawProducts, menuDisplay),
+    [rawProducts, menuDisplay],
+  );
+
   const productWithCodes = useMemo(() => {
-    const slotOrder = (menuDisplay as unknown as { order?: string[] } | undefined)?.order;
-    const rawSlots = getSlotProducts(products, slotOrder);
+    const rawSlots = getSlotProducts(products, totalSlots);
     return rawSlots.map((product, index) => ({
       slot: index + 1,
       code: String(index + 1).padStart(2, '0'),
       product,
+      category: product ? billingCategory(product, menuDisplay) : '',
     }));
-  }, [products, menuDisplay]);
+  }, [products, totalSlots, menuDisplay]);
 
   const categories = useMemo(() => {
     const cats = new Set<string>();
     for (const p of products) {
-      if (p.category) cats.add(p.category);
+      const cat = billingCategory(p, menuDisplay);
+      if (cat) cats.add(cat);
     }
     return ['ALL', ...Array.from(cats)];
-  }, [products]);
+  }, [products, menuDisplay]);
 
   const visibleSlots = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q && selectedCategory === 'ALL') return productWithCodes;
-    return productWithCodes.filter(({ product, code }) => {
+    return productWithCodes.filter(({ product, code, category }) => {
       if (!product) return false;
-      const catOk = selectedCategory === 'ALL' || product.category === selectedCategory;
+      const catOk = selectedCategory === 'ALL' || category === selectedCategory;
       const qOk =
         !q ||
         product.name.toLowerCase().includes(q) ||
@@ -120,6 +115,39 @@ export const LiveCashierView: React.FC = () => {
       return catOk && qOk;
     });
   }, [productWithCodes, search, selectedCategory]);
+
+  // Refresh held bills from backend when authorized and panel is opened
+  useEffect(() => {
+    if (!showHeld || !live || readOnly || !isShiftOpen) return;
+    let active = true;
+    void (async () => {
+      try {
+        const tok = await live.token();
+        if (!tok || !active) return;
+        const res = await callCandidateCashier(tok, { op: 'state', shiftId: activeShift?.id });
+        if (!res.ok || !active) return;
+        const body = await res.json().catch(() => null);
+        const rows = body?.result?.heldBills;
+        if (Array.isArray(rows) && active) {
+          setHeldBills(
+            rows.map((h: Record<string, unknown>) => ({
+              id: String(h.id ?? ''),
+              label: typeof h.label === 'string' ? h.label : 'Held bill',
+              createdAt: typeof h.createdAt === 'string' ? h.createdAt : undefined,
+              lines: Array.isArray(h.lines)
+                ? (h.lines as { productId: string; quantity: number }[])
+                : [],
+            })),
+          );
+        }
+      } catch {
+        // leave current list untouched on transient failure
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [showHeld, live, readOnly, isShiftOpen, activeShift?.id]);
 
   const addProduct = useCallback((product: Product, code: string, qtyDelta = 1) => {
     setFeedback('');
@@ -163,36 +191,135 @@ export const LiveCashierView: React.FC = () => {
   );
   const totalItems = useMemo(() => lines.reduce((sum, l) => sum + l.qty, 0), [lines]);
 
-  const handleHoldCart = useCallback(() => {
-    if (lines.length === 0) return;
+  const handleHoldCart = useCallback(async () => {
+    if (!live || lines.length === 0 || busy) return;
     if (readOnly) {
-      setFeedback(
-        ta
-          ? 'வாசிப்பு-மட்டும் முன்னோட்டம்: பில்லை நிறுத்தி வைக்க முடியாது.'
-          : 'Owner preview · Read only · No billing: server hold is disabled.',
-      );
+      setFeedback('Owner preview · Read only · No billing');
       return;
     }
-    const id = `held_${Date.now()}`;
-    setHeldBills(prev => [
-      { id, label: `${orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'} · ${totalItems} item(s)`, createdAt: new Date().toISOString(), lines },
-      ...prev,
-    ]);
-    setLines([]);
-    setSelectedLineId(null);
-    setFeedback(ta ? 'பில் நிறுத்தி வைக்கப்பட்டது.' : 'Bill held.');
-  }, [lines, readOnly, ta, orderType, totalItems]);
+    if (!isShiftOpen || !activeShift?.id) {
+      setFeedback(ta ? 'திறந்த ஷிஃப்ட் இல்லை.' : 'Open an authorized shift before holding a bill.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const tok = await live.token();
+      if (!tok) throw new Error('Session expired.');
+      const res = await callCandidateCashier(tok, {
+        op: 'hold',
+        shiftId: activeShift.id,
+        input: {
+          label: `${orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'} · ${totalItems} item(s)`,
+          orderType,
+          discountPercent: 0,
+          lines: lines.map(l => ({ productId: l.product.id, quantity: l.qty })),
+        },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(typeof err?.code === 'string' ? `Hold rejected (${err.code})` : `Hold failed (HTTP ${res.status})`);
+      }
+      setLines([]);
+      setSelectedLineId(null);
+      setFeedback(ta ? 'பில் சேவையகத்தில் நிறுத்தி வைக்கப்பட்டது.' : 'Bill held on server.');
+      void live.refresh();
+    } catch (e) {
+      setFeedback(e instanceof Error ? e.message : 'Unable to hold bill.');
+    } finally {
+      setBusy(false);
+    }
+  }, [live, lines, busy, readOnly, isShiftOpen, activeShift?.id, ta, orderType, totalItems]);
 
-  const handleRetrieveBill = useCallback((held: LocalHeldPreview) => {
+  const handleRetrieveBill = useCallback(async (held: ServerHeldBill) => {
+    if (!live || readOnly || !isShiftOpen || !activeShift?.id || busy) return;
     if (lines.length > 0) {
       setFeedback(ta ? 'தற்போதைய பில்லை காலி செய்யவும்.' : 'Clear or hold current cart before retrieving.');
       return;
     }
-    setLines(held.lines);
-    setHeldBills(prev => prev.filter(h => h.id !== held.id));
-    setShowHeld(false);
-    setFeedback(ta ? 'நிறுத்தி வைத்த பில் மீட்கப்பட்டது.' : 'Held bill retrieved.');
-  }, [lines.length, ta]);
+    setBusy(true);
+    try {
+      const tok = await live.token();
+      if (!tok) throw new Error('Session expired.');
+      const res = await callCandidateCashier(tok, {
+        op: 'retrieve',
+        shiftId: activeShift.id,
+        input: { id: held.id },
+      });
+      if (!res.ok) throw new Error(`Retrieve failed (HTTP ${res.status})`);
+      const byId = new Map(productWithCodes.filter(s => s.product).map(s => [s.product!.id, s]));
+      const restored: LiveCartLine[] = [];
+      for (const hl of held.lines) {
+        const match = byId.get(hl.productId);
+        if (match?.product) {
+          restored.push({
+            product: match.product,
+            qty: hl.quantity,
+            unitPricePaise: match.product.pricePaise,
+            code: match.code,
+          });
+        }
+      }
+      setLines(restored);
+      setHeldBills(prev => prev.filter(h => h.id !== held.id));
+      setShowHeld(false);
+      setFeedback(ta ? 'நிறுத்தி வைத்த பில் மீட்கப்பட்டது.' : 'Held bill retrieved.');
+      void live.refresh();
+    } catch (e) {
+      setFeedback(e instanceof Error ? e.message : 'Unable to retrieve held bill.');
+    } finally {
+      setBusy(false);
+    }
+  }, [live, readOnly, isShiftOpen, activeShift?.id, busy, lines.length, ta, productWithCodes]);
+
+  const handleCheckout = useCallback(async () => {
+    if (!live || lines.length === 0 || busy) return;
+    if (readOnly) {
+      setFeedback('Owner preview · Read only · No billing');
+      return;
+    }
+    if (!isShiftOpen || !activeShift?.id) {
+      setFeedback('Open an authorized shift before billing.');
+      return;
+    }
+    if (paymentMode === 'SPLIT') {
+      setFeedback('Split tender requires verified terminal breakdown. Select CASH, UPI, or CARD.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const tok = await live.token();
+      if (!tok) throw new Error('Session expired.');
+      const txId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `tx_${Date.now()}`;
+      const res = await callCandidateCashier(tok, {
+        op: 'checkout',
+        shiftId: activeShift.id,
+        input: {
+          txId,
+          shiftId: activeShift.id,
+          orderType,
+          discountPercent: 0,
+          lines: lines.map(l => ({ productId: l.product.id, quantity: l.qty })),
+          splits: [{ method: paymentMode, amountPaise: totalPaise }],
+          phone: null,
+        },
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.ok !== true) {
+        const code = typeof body?.code === 'string' ? ` (${body.code})` : '';
+        throw new Error(`Checkout rejected${code}. Verify bill history before retrying.`);
+      }
+      setLines([]);
+      setSelectedLineId(null);
+      setFeedback(`Bill confirmed · ${formatINR(totalPaise)} (${paymentMode})`);
+      void live.refresh();
+    } catch (e) {
+      setFeedback(e instanceof Error ? e.message : 'Payment not confirmed. Check bill history before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }, [live, lines, busy, readOnly, isShiftOpen, activeShift?.id, paymentMode, orderType, totalPaise]);
 
   const handleKeyAction = useCallback(
     (key: string, code?: string) => {
@@ -223,7 +350,7 @@ export const LiveCashierView: React.FC = () => {
           setFeedback(`Quantity set to ${action.qty}`);
         }
       } else if (action.type === 'HOLD') {
-        handleHoldCart();
+        void handleHoldCart();
       } else if (action.type === 'RETRIEVE') {
         setShowHeld(v => !v);
       } else if (action.type === 'PAY_CASH') {
@@ -337,9 +464,11 @@ export const LiveCashierView: React.FC = () => {
           role="status"
           className="rounded-xl border border-[#D99B26]/50 bg-[#D99B26]/15 px-3.5 py-2 text-xs font-medium text-[#231917] dark:text-[#F7F1E8] flex flex-wrap items-center justify-between gap-2"
         >
-          <span>Owner preview · Read only · No billing</span>
+          <span className="font-semibold">Owner preview · Read only · No billing</span>
           <span className="text-[11px] opacity-80">
-            {ta ? 'பட்டியல் மற்றும் கணக்கீட்டைப் பார்க்கலாம்; பில் சேமிப்பு முடக்கப்பட்டுள்ளது.' : 'Cart simulation and keypad browsing allowed; shift opening, hold and checkout posting are disabled.'}
+            {ta
+              ? 'பட்டியல் மற்றும் விலையைப் பார்க்கலாம்; பில் மற்றும் ஷிஃப்ட் மாற்றங்கள் முடக்கப்பட்டுள்ளன.'
+              : 'Grid browsing and keyboard lookup enabled; shift opening, hold and checkout posting are disabled.'}
           </span>
         </div>
       )}
@@ -381,7 +510,16 @@ export const LiveCashierView: React.FC = () => {
 
           <div
             data-testid="cashier-4x6-grid"
-            className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2"
+            className={`grid grid-cols-3 sm:grid-cols-4 gap-2 ${
+              ({
+                3: 'md:grid-cols-3',
+                4: 'md:grid-cols-4',
+                5: 'md:grid-cols-5',
+                6: 'md:grid-cols-6',
+                7: 'md:grid-cols-7',
+                8: 'md:grid-cols-8',
+              } as Record<number, string>)[gridCols] || 'md:grid-cols-6'
+            }`}
           >
             {visibleSlots.map(({ slot, code, product }) =>
               product ? (
@@ -389,7 +527,7 @@ export const LiveCashierView: React.FC = () => {
                   key={product.id}
                   type="button"
                   onClick={() => addProduct(product, code)}
-                  className="min-h-[86px] rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-2.5 text-left flex flex-col justify-between hover:border-[#6B1D2F] dark:hover:border-[#EAB344] active:scale-[0.98] transition shadow-xs"
+                  className="min-h-[84px] rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-2.5 text-left flex flex-col justify-between hover:border-[#6B1D2F] dark:hover:border-[#EAB344] active:scale-[0.98] transition shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-1">
                     <span className="font-mono-tabular text-[10px] font-bold text-[#6B5D57] dark:text-[#B6A9A2]">
@@ -412,7 +550,7 @@ export const LiveCashierView: React.FC = () => {
                 <div
                   key={`empty_${slot}`}
                   aria-hidden="true"
-                  className="min-h-[86px] rounded-xl border border-dashed border-[#E6DDD0]/80 dark:border-[#2E2422] bg-[#FAF6F0]/50 dark:bg-[#141010]/40 p-2 flex items-start"
+                  className="min-h-[84px] rounded-xl border border-dashed border-[#E6DDD0]/80 dark:border-[#2E2422] bg-[#FAF6F0]/50 dark:bg-[#141010]/40 p-2 flex items-start"
                 >
                   <span className="font-mono-tabular text-[10px] text-[#6B5D57]/40">#{code}</span>
                 </div>
@@ -421,8 +559,8 @@ export const LiveCashierView: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Checkout Cart + Smooth Animations + Numpad + Visible Payment Footer */}
-        <div className="lg:col-span-5 xl:col-span-4 rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-3">
+        {/* Right: Sticky 4:3 Landscape Checkout Panel with Permanently Visible Payment Footer */}
+        <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.25rem)] rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2 border-b border-[#E6DDD0] dark:border-[#2E2422] pb-2">
             <div className="flex items-center gap-1.5">
               <ShoppingBag className="w-4 h-4 text-[#6B1D2F] dark:text-[#EAB344]" />
@@ -466,8 +604,9 @@ export const LiveCashierView: React.FC = () => {
                     <span className="truncate">{h.label}</span>
                     <button
                       type="button"
-                      onClick={() => handleRetrieveBill(h)}
-                      className="text-[#1E4D3B] dark:text-[#6EE7B7] font-semibold"
+                      disabled={readOnly || busy}
+                      onClick={() => void handleRetrieveBill(h)}
+                      className="text-[#1E4D3B] dark:text-[#6EE7B7] font-semibold disabled:opacity-40"
                     >
                       Retrieve
                     </button>
@@ -479,7 +618,7 @@ export const LiveCashierView: React.FC = () => {
 
           {/* Animated Checkout Cart Lines */}
           <MotionConfig reducedMotion="user">
-            <div className="relative divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] max-h-52 min-h-[120px] overflow-y-auto overflow-x-hidden">
+            <div className="relative divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] flex-1 min-h-[100px] max-h-52 lg:max-h-none overflow-y-auto overflow-x-hidden">
               <AnimatePresence initial={false} mode="popLayout">
                 {lines.length === 0 ? (
                   <motion.p
@@ -605,8 +744,11 @@ export const LiveCashierView: React.FC = () => {
             </p>
           )}
 
-          {/* Visible Payment Footer (Zero GST, Zero Table, Zero Branch) */}
-          <div className="border-t border-[#E6DDD0] dark:border-[#2E2422] pt-2.5 space-y-2.5">
+          {/* Permanently Visible Payment Footer */}
+          <div
+            data-testid="cashier-payment-footer"
+            className="shrink-0 border-t border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pt-2.5 space-y-2"
+          >
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
                 {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
@@ -636,8 +778,8 @@ export const LiveCashierView: React.FC = () => {
             <div className="flex gap-1.5">
               <button
                 type="button"
-                onClick={handleHoldCart}
-                disabled={readOnly || lines.length === 0}
+                onClick={() => void handleHoldCart()}
+                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy}
                 className="min-h-[42px] px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <PauseCircle className="w-4 h-4" />
@@ -649,7 +791,7 @@ export const LiveCashierView: React.FC = () => {
                   setLines([]);
                   setSelectedLineId(null);
                 }}
-                disabled={lines.length === 0}
+                disabled={lines.length === 0 || busy}
                 aria-label="Clear bill"
                 className="min-h-[42px] px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] disabled:opacity-40"
               >
@@ -657,16 +799,8 @@ export const LiveCashierView: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={readOnly || !isShiftOpen || lines.length === 0}
-                onClick={() =>
-                  setFeedback(
-                    readOnly
-                      ? 'Owner preview · Read only · No billing'
-                      : !isShiftOpen
-                        ? 'Open an authorized shift before billing.'
-                        : 'Live checkout posting requires verified terminal shift authorization.',
-                  )
-                }
+                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy}
+                onClick={() => void handleCheckout()}
                 className="min-h-[42px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
               >
                 {paymentMode === 'CASH' ? <Banknote className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
@@ -674,7 +808,9 @@ export const LiveCashierView: React.FC = () => {
                   ? 'Billing disabled (Preview)'
                   : !isShiftOpen
                     ? 'No open shift'
-                    : `Collect ${formatINR(totalPaise)}`}
+                    : busy
+                      ? 'Submitting…'
+                      : `Collect ${formatINR(totalPaise)}`}
               </button>
             </div>
           </div>

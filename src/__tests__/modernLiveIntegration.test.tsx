@@ -5,6 +5,7 @@ import App from '../App';
 import { BusinessOSProvider } from '../store/BusinessOSContext';
 import {
   LiveBackendContext,
+  parseWorkspaceOverview,
   type LiveBackendState,
   type LiveStockIngredient,
   type LiveFifoLot,
@@ -211,7 +212,7 @@ function buildLiveState(overrides: Partial<LiveBackendState> = {}): LiveBackendS
       items: [
         {
           recipeId: 'rec_ginger_tea',
-          productId: 'hot_ginger',
+          productId: 'sku_ginger_tea',
           name: 'Ginger Tea',
           targetType: 'FINISHED_PRODUCT',
           currentSellingPricePaise: 1700,
@@ -227,7 +228,7 @@ function buildLiveState(overrides: Partial<LiveBackendState> = {}): LiveBackendS
         },
         {
           recipeId: 'rec_filter_coffee',
-          productId: 'hot_filter_coffee',
+          productId: 'sku_filter_coffee',
           name: 'Filter Coffee',
           targetType: 'FINISHED_PRODUCT',
           currentSellingPricePaise: 2000,
@@ -460,7 +461,7 @@ describe('Modern AI Studio live backend integration', () => {
     expect(html).toContain('disabled');
   });
 
-  it('excludes GST, GSTIN, Table, and Branch Scope labels across live operational views', () => {
+  it('excludes GST, GSTIN, Table, Branch Scope, and PBOS duplicate labels across live operational views', () => {
     const state = buildLiveState();
     const views: React.ReactElement[] = [
       <LiveDashboardView key="dash" />,
@@ -480,8 +481,143 @@ describe('Modern AI Studio live backend integration', () => {
     ];
     for (const v of views) {
       const html = renderWithProviders(v, state);
-      expect(html).not.toMatch(/\bGSTIN\b|Table:|Branch Scope|Own Independent Firebase/i);
+      expect(html).not.toMatch(/\bGSTIN\b|Table:|Branch Scope|Own Independent Firebase|\bPBOS\b/i);
     }
+  });
+
+  it('parses nested workspace.overview payload from Render backend without fabricating missing opening cash', () => {
+    const parsed = parseWorkspaceOverview({
+      sessionUser: { uid: 'u1', branchId: 'branch_valayapatty', role: 'OWNER', name: 'Baanu' },
+      branches: [{ id: 'branch_valayapatty', pettyCashFloatPaise: 50000 }],
+      activeShift: {
+        id: 'shift_live_1',
+        openedAt: '2026-12-25T03:00:00Z',
+        cashierName: 'Counter Staff',
+        openingCashPaise: 100000,
+        openingPettyCashPaise: 25000,
+      },
+      overview: {
+        version: 'v-2cb6132',
+        issue: '',
+        receiptWorker: false,
+        exchangeWorker: false,
+        held: 2,
+        bills: 1,
+        refunds: 0,
+        revenue: 1500,
+        cost: 500,
+        active: { id: 'shift_live_1', opened: '2026-12-25T03:00:00Z', name: 'Counter Staff', own: false, cashier: true },
+        history: [
+          { closed: '2026-12-24T15:00:00Z', variance: -500, petty: 20000, counted: true, reviewed: true },
+        ],
+      },
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.revenue).toBe(1500);
+    expect(parsed?.bills).toBe(1);
+    expect(parsed?.held).toBe(2);
+    expect(parsed?.pettyCashFloatPaise).toBe(50000);
+    expect(parsed?.active?.openingCashPaise).toBe(100000);
+    expect(parsed?.active?.openingPettyCashPaise).toBe(25000);
+    expect(parsed?.history).toHaveLength(1);
+    expect(parsed?.history[0].variance).toBe(-500);
+
+    // When backend omits opening cash, parser leaves it undefined (UI shows Unavailable, not ₹0)
+    const minimal = parseWorkspaceOverview({
+      overview: {
+        version: 'google-v1',
+        issue: '',
+        receiptWorker: false,
+        exchangeWorker: false,
+        held: 0,
+        bills: 1,
+        refunds: 0,
+        revenue: 1500,
+        cost: 0,
+        active: { id: 'shift_2', opened: '2026-12-25T03:00:00Z', name: 'Register', own: false, cashier: true },
+        history: [],
+      },
+    });
+    expect(minimal?.active?.openingCashPaise).toBeUndefined();
+    const shiftHtml = renderWithProviders(
+      <LiveShiftView />,
+      buildLiveState({ workspace: ready(minimal!) }),
+    );
+    expect(shiftHtml).toContain('Unavailable');
+  });
+
+  it('displays signed finance reversals, reversed badges, reasons, and reconciled method balances', () => {
+    const rows: FinanceRow[] = [
+      ...BASELINE_FINANCE_ROWS,
+      {
+        id: 'fin_rev_1',
+        seq: 3,
+        kind: 'REVERSAL',
+        entryType: 'DAILY',
+        category: 'Setup',
+        direction: 'OUT',
+        amountPaise: 2550000,
+        paymentMethod: 'BANK',
+        occurredOn: '2026-12-23',
+        payee: 'Contractor',
+        supplierPhone: '',
+        supplierGstin: '',
+        invoiceRef: '',
+        description: 'Other payments',
+        reversesId: 'fin_exp_1',
+        reason: 'Entered twice by mistake',
+        attachmentName: '',
+        createdBy: 'owner',
+        createdAt: '2026-12-23T06:00:00Z',
+      },
+    ];
+    const state = buildLiveState({
+      financeRows: ready(rows),
+      financeSummary: summarize(rows),
+    });
+    const html = renderWithProviders(<LiveFinanceView />, state);
+    expect(html).toContain('Reversal of #2');
+    expect(html).toContain('Entered twice by mistake');
+    expect(html).toContain('BANK Ledger');
+    expect(html).toContain('Reversed');
+    expect(html).toContain('+₹25,500.00');
+  });
+
+  it('honors server-configured menuDisplay (hidden & ordered products) and keeps payment footer mounted', () => {
+    const state = buildLiveState({
+      billingMenu: ready({
+        display: {
+          version: 2,
+          rows: 4,
+          columns: 6,
+          hiddenProductIds: ['sku_bajji'],
+          orderedProductIds: ['sku_filter_coffee', 'sku_ginger_tea'],
+          categories: { sku_ginger_tea: 'Specials' },
+        },
+        products: BASELINE_PRODUCTS,
+      }),
+    });
+    const html = renderWithProviders(<LiveCashierView />, state);
+    expect(html).not.toContain('Onion Bajji');
+    expect(html.indexOf('Filter Coffee')).toBeLessThan(html.indexOf('Ginger Tea'));
+    expect(html).toContain('Specials');
+    expect(html).toContain('data-testid="cashier-payment-footer"');
+  });
+
+  it('links menu SKUs to authoritative recipe costing x3 with owner approval required', () => {
+    const state = buildLiveState();
+    const html = renderWithProviders(<LiveMenuView />, state);
+    expect(html).toContain('Ginger Tea');
+    expect(html).toContain('₹17.00');
+    expect(html).toContain('₹5.00');
+    expect(html).toContain('₹15.00');
+    expect(html).toContain('Filter Coffee');
+    expect(html).toContain('₹20.00');
+    expect(html).toContain('₹6.00');
+    expect(html).toContain('₹18.00');
+    expect(html).toContain('Suggested (3×)');
+    expect(html).toContain('Linked');
+    expect(html).toContain('Owner approval required');
   });
 
   it('renders BackupSelfHealingAdminModule across all modes without React Rules of Hooks violations', () => {

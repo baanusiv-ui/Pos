@@ -33,7 +33,7 @@ import { istDateKey } from '../utils/navigation';
 import { previewPurchaseAmendment, savePurchaseAmendment } from '../lib/posApiClient';
 import { labelModule } from '../i18n/translations';
 import type { ModuleId } from '../types/domain';
-import { TYPE_LABELS } from '../services/ownerFinanceModel';
+import { isReversed, PAYMENT_METHODS, TYPE_LABELS } from '../services/ownerFinanceModel';
 
 const fmtTime = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : '—';
@@ -286,6 +286,53 @@ export const LiveDashboardView: React.FC = () => {
         ))}
       </div>
 
+      {/* Live Active Shift & Closed History Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5">
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2]">{ta ? 'திறந்த ஷிஃப்ட்' : 'Active shift'}</p>
+          <p className="text-sm font-bold mt-1 truncate">
+            {live.workspace.data
+              ? live.workspace.data.active
+                ? live.workspace.data.active.name
+                : 'No active shift'
+              : live.workspace.status === 'loading'
+                ? '…'
+                : 'Unavailable'}
+          </p>
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2] mt-0.5 truncate">
+            {live.workspace.data?.active ? fmtTime(live.workspace.data.active.opened) : 'Auto-open disabled'}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5">
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2]">{ta ? 'தொடக்க ரொக்கம்' : 'Opening cash'}</p>
+          <p className="font-mono-tabular text-lg font-bold mt-1">
+            {live.workspace.data?.active?.openingCashPaise !== undefined
+              ? formatINR(live.workspace.data.active.openingCashPaise)
+              : live.workspace.data?.active
+                ? 'Unavailable'
+                : '—'}
+          </p>
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2] mt-0.5">
+            {live.workspace.data?.active?.openingPettyCashPaise !== undefined
+              ? `Petty: ${formatINR(live.workspace.data.active.openingPettyCashPaise)}`
+              : live.workspace.data?.pettyCashFloatPaise !== undefined
+                ? `Outlet float: ${formatINR(live.workspace.data.pettyCashFloatPaise)}`
+                : 'Reported by backend when provided'}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5">
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2]">{ta ? 'மூடிய ஷிஃப்ட் வரலாறு' : 'Closed shifts'}</p>
+          <p className="font-mono-tabular text-lg font-bold mt-1">
+            {live.workspace.data ? String(live.workspace.data.history.length) : live.workspace.status === 'loading' ? '…' : 'Unavailable'}
+          </p>
+          <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2] mt-0.5">
+            {live.workspace.data?.history[0]
+              ? `Latest: ${fmtTime(live.workspace.data.history[0].closed)}`
+              : 'No closed shifts recorded'}
+          </p>
+        </div>
+      </div>
+
       {/* Recharts 7-day Revenue Trend (Strict Live Commercial Flows) */}
       <section
         aria-label="Weekly revenue trend"
@@ -396,11 +443,24 @@ export const LiveShiftView: React.FC = () => {
       <ResourceBoundary state={live.workspace} title="register workspace" onRetry={() => void live.refresh()}>
         {ws && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-4">
                 <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2]">Active Register</p>
                 <p className="text-sm font-bold mt-1">{ws.active ? ws.active.name || ws.active.id : 'No active shift'}</p>
                 <p className="text-[11px] text-[#6B5D57] mt-0.5">{ws.active ? fmtTime(ws.active.opened) : 'Auto-open disabled'}</p>
+              </div>
+              <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-4">
+                <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2]">Opening Cash / Petty</p>
+                <p className="font-mono-tabular text-lg font-bold mt-1">
+                  {ws.active?.openingCashPaise !== undefined ? formatINR(ws.active.openingCashPaise) : 'Unavailable'}
+                </p>
+                <p className="text-[11px] text-[#6B5D57] mt-0.5">
+                  {ws.active?.openingPettyCashPaise !== undefined
+                    ? `Petty: ${formatINR(ws.active.openingPettyCashPaise)}`
+                    : ws.pettyCashFloatPaise !== undefined
+                      ? `Outlet float: ${formatINR(ws.pettyCashFloatPaise)}`
+                      : 'Not returned by session'}
+                </p>
               </div>
               <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-4">
                 <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2]">Bills / Refunds</p>
@@ -415,7 +475,12 @@ export const LiveShiftView: React.FC = () => {
                 <p className="font-mono-tabular text-2xl font-bold mt-1">{ws.held}</p>
               </div>
             </div>
-            <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-hidden">
+            {ws.issue && (
+              <div role="status" className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                {ws.issue}
+              </div>
+            )}
+            <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto">
               <div className="px-4 py-3 border-b border-[#E6DDD0] dark:border-[#2E2422] font-semibold text-sm flex items-center gap-2">
                 <Coins className="w-4 h-4 text-[#D99B26]" />
                 Closed shift history ({ws.history.length})
@@ -423,17 +488,34 @@ export const LiveShiftView: React.FC = () => {
               {ws.history.length === 0 ? (
                 <p className="p-4 text-xs text-[#6B5D57] dark:text-[#B6A9A2]">No closed shifts recorded yet.</p>
               ) : (
-                <div className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422] text-xs">
-                  {ws.history.map((h, i) => (
-                    <div key={i} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono-tabular">{fmtTime(h.closed)}</span>
-                      <span className="font-mono-tabular">Variance: {formatINR(h.variance)} · Petty: {formatINR(h.petty)}</span>
-                      <span className={h.reviewed ? 'text-[#1E4D3B] dark:text-[#6EE7B7] font-semibold' : 'text-amber-700 dark:text-amber-300'}>
-                        {h.reviewed ? 'Reviewed' : 'Pending review'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <table className="w-full text-xs">
+                  <thead className="bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
+                    <tr>
+                      <th className="text-left px-4 py-2.5">Closed (IST)</th>
+                      <th className="text-right px-4 py-2.5">Opening Cash</th>
+                      <th className="text-right px-4 py-2.5">Variance</th>
+                      <th className="text-right px-4 py-2.5">Petty</th>
+                      <th className="text-left px-4 py-2.5">Count</th>
+                      <th className="text-left px-4 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
+                    {ws.history.map((h, i) => (
+                      <tr key={i}>
+                        <td className="px-4 py-2.5 font-mono-tabular whitespace-nowrap">{fmtTime(h.closed)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono-tabular">
+                          {h.openingCashPaise !== undefined ? formatINR(h.openingCashPaise) : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-tabular">{formatINR(h.variance)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono-tabular">{formatINR(h.petty)}</td>
+                        <td className="px-4 py-2.5">{h.counted ? 'Blind count recorded' : 'Unverified'}</td>
+                        <td className={`px-4 py-2.5 font-semibold ${h.reviewed ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-amber-700 dark:text-amber-300'}`}>
+                          {h.reviewed ? 'Reviewed' : 'Pending review'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
             </div>
           </>
@@ -505,6 +587,8 @@ export const LiveMenuView: React.FC = () => {
   const [query, setQuery] = useState('');
   if (!live) return null;
   const products = live.billingMenu.data?.products ?? [];
+  const costingByProduct = new Map((live.recipeCosting.data?.items ?? []).map(i => [i.productId, i]));
+  const costingByRecipe = new Map((live.recipeCosting.data?.items ?? []).map(i => [i.recipeId, i]));
   const filtered = products.filter(p =>
     !query.trim() ||
     p.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -513,7 +597,7 @@ export const LiveMenuView: React.FC = () => {
   );
   return (
     <div className="space-y-4">
-      <PageHeader title="Menu & Products" subtitle={`${products.length} authoritative billing SKU(s) from Render/Supabase`} onRefresh={() => void live.refresh()} loading={live.loading} />
+      <PageHeader title="Menu & Products" subtitle={`${products.length} authoritative billing SKU(s) · suggested price = ingredient cost × 3 (owner approval required)`} onRefresh={() => void live.refresh()} loading={live.loading} />
       <div className="relative max-w-sm">
         <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-3 top-2.5" />
         <input
@@ -533,19 +617,37 @@ export const LiveMenuView: React.FC = () => {
                 <th className="text-left px-4 py-2.5">Product</th>
                 <th className="text-left px-4 py-2.5">Category</th>
                 <th className="text-right px-4 py-2.5">Approved Price</th>
+                <th className="text-right px-4 py-2.5">Food Cost</th>
+                <th className="text-right px-4 py-2.5">Suggested (3×)</th>
                 <th className="text-left px-4 py-2.5">BOM Linked</th>
+                <th className="text-left px-4 py-2.5">Approval</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
-              {filtered.map(p => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-mono-tabular">{p.sku || p.id}</td>
-                  <td className="px-4 py-2.5 font-semibold">{p.name}</td>
-                  <td className="px-4 py-2.5">{p.category || '—'}</td>
-                  <td className="px-4 py-2.5 text-right font-mono-tabular font-bold text-[#6B1D2F] dark:text-[#EAB344]">{formatINR(p.pricePaise)}</td>
-                  <td className="px-4 py-2.5">{p.recipeId ? 'Linked' : 'Unlinked'}</td>
-                </tr>
-              ))}
+              {filtered.map(p => {
+                const costing = costingByProduct.get(p.id) ?? (p.recipeId ? costingByRecipe.get(p.recipeId) : undefined);
+                const linked = Boolean(p.recipeId || costing);
+                return (
+                  <tr key={p.id}>
+                    <td className="px-4 py-2.5 font-mono-tabular">{p.sku || p.id}</td>
+                    <td className="px-4 py-2.5 font-semibold">{p.name}</td>
+                    <td className="px-4 py-2.5">{p.category || '—'}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular font-bold text-[#6B1D2F] dark:text-[#EAB344]">{formatINR(p.pricePaise)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                      {costing ? (costing.isFullyCosted ? formatINR(costing.ingredientCostPerServingPaise) : 'Incomplete') : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono-tabular">
+                      {costing?.suggestedSellingPricePaise != null ? formatINR(costing.suggestedSellingPricePaise) : '—'}
+                    </td>
+                    <td className={`px-4 py-2.5 font-medium ${linked ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-[#6B5D57]'}`}>
+                      {linked ? 'Linked' : 'Unlinked'}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#6B5D57] dark:text-[#B6A9A2]">
+                      {costing?.suggestedSellingPriceRequiresOwnerApproval ? 'Owner approval required' : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1003,23 +1105,35 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
 }) => {
   const live = useLiveBackend();
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'REVERSED'>('ALL');
   if (!live) return null;
   const rows = live.financeRows.data ?? [];
   const cf = live.cashFlow;
+  const fs = live.financeSummary;
+  const reversedIds = isReversed(rows);
+  const seqById = new Map(rows.map(r => [r.id, r.seq]));
   const filtered = rows.filter(r => {
     const okType =
       filterType === 'ALL' ||
       (filterType === 'INVESTMENT' && r.direction === 'IN') ||
       (filterType === 'EXPENSE' && r.direction === 'OUT') ||
       (filterType === 'PETTY_CASH' && r.entryType === 'PETTY_CASH');
+    const isGone = r.kind === 'REVERSAL' || reversedIds.has(r.id);
+    const okStatus =
+      statusFilter === 'ALL' || (statusFilter === 'ACTIVE' ? !isGone : isGone);
     const q = query.trim().toLowerCase();
-    const okQ = !q || r.payee.toLowerCase().includes(q) || r.description.toLowerCase().includes(q) || r.category.toLowerCase().includes(q);
-    return okType && okQ;
+    const okQ =
+      !q ||
+      r.payee.toLowerCase().includes(q) ||
+      r.description.toLowerCase().includes(q) ||
+      r.category.toLowerCase().includes(q) ||
+      r.reason.toLowerCase().includes(q);
+    return okType && okStatus && okQ;
   });
 
   return (
     <div className="space-y-5">
-      <PageHeader title={title} subtitle="Authoritative Supabase owner finance ledger" onRefresh={() => void live.refresh()} loading={live.loading} />
+      <PageHeader title={title} subtitle="Authoritative Supabase owner finance ledger with signed reversal audit trail" onRefresh={() => void live.refresh()} loading={live.loading} />
       <ResourceBoundary state={live.financeRows} title="finance ledger" onRetry={() => void live.refresh()}>
         {cf && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -1039,39 +1153,102 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
             ))}
           </div>
         )}
-        <div className="relative max-w-sm">
-          <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-3 top-2.5" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search payee, category, or note…" className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-3 py-2 text-xs" />
+        {fs && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {PAYMENT_METHODS.map(m => {
+              const bal = fs.byMethod[m];
+              return (
+                <div key={m} className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0]/60 dark:bg-[#261E1D]/60 p-3 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-semibold">{m} Ledger</p>
+                    <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2] font-mono-tabular">
+                      In {formatINR(bal.inPaise)} · Out {formatINR(bal.outPaise)}
+                    </p>
+                  </div>
+                  <p className="font-mono-tabular text-sm font-bold text-[#6B1D2F] dark:text-[#EAB344]">
+                    {formatINR(bal.balancePaise)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-3 top-2.5" />
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search payee, category, or reason…" className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-3 py-2 text-xs" />
+          </div>
+          {(['ALL', 'ACTIVE', 'REVERSED'] as const).map(st => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-2 rounded-lg text-xs font-medium border ${
+                statusFilter === st
+                  ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]'
+                  : 'bg-white dark:bg-[#1D1716] border-[#E6DDD0] dark:border-[#2E2422]'
+              }`}
+            >
+              {st === 'ALL' ? `All (${rows.length})` : st === 'ACTIVE' ? 'Active' : 'Reversed / Reversals'}
+            </button>
+          ))}
         </div>
         <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
               <tr>
+                <th className="text-left px-4 py-2.5">#</th>
                 <th className="text-left px-4 py-2.5">Date</th>
-                <th className="text-left px-4 py-2.5">Type</th>
+                <th className="text-left px-4 py-2.5">Type &amp; Status</th>
                 <th className="text-left px-4 py-2.5">Payee / Description</th>
                 <th className="text-left px-4 py-2.5">Method</th>
-                <th className="text-right px-4 py-2.5">Amount</th>
+                <th className="text-right px-4 py-2.5">Signed Impact</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
               {filtered.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-6 text-center text-[#6B5D57]">No matching ledger entries.</td></tr>
+                <tr><td colSpan={6} className="px-4 py-6 text-center text-[#6B5D57]">No matching ledger entries.</td></tr>
               ) : (
-                filtered.map(r => (
-                  <tr key={r.id}>
-                    <td className="px-4 py-2.5 font-mono-tabular whitespace-nowrap">{r.occurredOn}</td>
-                    <td className="px-4 py-2.5">{TYPE_LABELS[r.entryType] || r.entryType}{r.kind === 'REVERSAL' ? ' (Reversal)' : ''}</td>
-                    <td className="px-4 py-2.5">
-                      <p className="font-medium">{r.payee}</p>
-                      <p className="text-[11px] text-[#6B5D57]">{r.description}</p>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono-tabular">{r.paymentMethod}</td>
-                    <td className={`px-4 py-2.5 text-right font-mono-tabular font-bold ${r.direction === 'IN' ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-[#6B1D2F] dark:text-[#EAB344]'}`}>
-                      {r.direction === 'IN' ? '+' : '−'}{formatINR(r.amountPaise)}
-                    </td>
-                  </tr>
-                ))
+                filtered.map(r => {
+                  const isReversalRow = r.kind === 'REVERSAL';
+                  const wasReversed = !isReversalRow && reversedIds.has(r.id);
+                  // A REVERSAL row offsets the original entry's direction in the ledger.
+                  const netPositive = isReversalRow ? r.direction === 'OUT' : r.direction === 'IN';
+                  const targetSeq = r.reversesId ? seqById.get(r.reversesId) : undefined;
+                  return (
+                    <tr key={r.id} className={wasReversed ? 'opacity-65' : ''}>
+                      <td className="px-4 py-2.5 font-mono-tabular whitespace-nowrap">#{r.seq}</td>
+                      <td className="px-4 py-2.5 font-mono-tabular whitespace-nowrap">{r.occurredOn}</td>
+                      <td className="px-4 py-2.5">
+                        <p>{TYPE_LABELS[r.entryType] || r.entryType}</p>
+                        {isReversalRow ? (
+                          <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                            Reversal{targetSeq ? ` of #${targetSeq}` : ''}
+                          </span>
+                        ) : wasReversed ? (
+                          <span className="text-[11px] font-semibold text-[#6B5D57]">Reversed</span>
+                        ) : (
+                          <span className="text-[11px] text-[#1E4D3B] dark:text-[#6EE7B7]">Active</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <p className="font-medium">{r.payee}</p>
+                        <p className="text-[11px] text-[#6B5D57]">{r.description}</p>
+                        {isReversalRow && r.reason && (
+                          <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">Reason: {r.reason}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-tabular">{r.paymentMethod}</td>
+                      <td
+                        className={`px-4 py-2.5 text-right font-mono-tabular font-bold ${
+                          wasReversed ? 'line-through text-[#6B5D57]' : netPositive ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-[#6B1D2F] dark:text-[#EAB344]'
+                        }`}
+                      >
+                        {netPositive ? '+' : '−'}{formatINR(r.amountPaise)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1183,12 +1360,11 @@ export const LiveAdminIntegrationsView: React.FC = () => {
     { label: 'Google Owner Authentication', enabled: true, note: `${live.authenticationMethod} · ${live.aal.toUpperCase()}` },
     { label: 'Preview Read-Only Policy', enabled: live.previewReadOnly, note: live.previewReadOnly ? 'Owner preview · Read only · No billing' : 'Active write checks enforced by server' },
     { label: 'Commercial Cash Release', enabled: live.cashEnabled, note: live.cashEnabled ? 'Enabled by server' : 'Disabled for current session' },
-    { label: 'Purchase Amendment API', enabled: caps?.purchaseAmendmentEnabled === true, note: caps?.purchaseAmendmentEnabled ? 'purchaseAmendmentPreview / Save' : 'Unavailable / gated' },
+    { label: 'Purchase Amendments', enabled: !live.previewReadOnly && caps?.purchaseAmendmentEnabled === true, note: live.previewReadOnly ? 'Disabled in read-only preview' : caps?.purchaseAmendmentEnabled ? 'purchaseAmendmentPreview / Save' : 'Disabled by server policy' },
     { label: 'WhatsApp Receipts (Meta)', enabled: live.receiptReadiness.data?.ready === true || caps?.metaReceiptsEnabled === true, note: live.receiptReadiness.data?.status || live.receiptReadiness.error || 'Unavailable' },
     { label: 'Website Menu Synchronization', enabled: caps?.websiteMenuSyncEnabled === true, note: caps?.websiteMenuSyncEnabled ? 'Triggered server-side on menu edit' : 'Unavailable' },
-    { label: 'PBOS Data Exchange', enabled: caps?.pbosExchangeEnabled === true, note: caps?.pbosExchangeEnabled ? 'Active exchange worker' : 'Unavailable' },
     { label: 'Loyalty Program API', enabled: false, note: 'Not exposed by current backend contract' },
-    { label: 'Database Backup & Restore UI', enabled: false, note: 'Managed outside browser UI (no client restore endpoint)' },
+    { label: 'Database Backup & Restore', enabled: false, note: 'Managed outside browser UI (no client restore endpoint)' },
   ];
 
   return (
