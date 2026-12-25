@@ -1,0 +1,32 @@
+name: POS production build artifact
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, release/production-build-artifact]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Verify output
+        run: test -s dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pos-production-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
