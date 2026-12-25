@@ -70,7 +70,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    {tab==='Recipe drafts'&&<><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
    {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
-    :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
+    :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
    {tab==='Staff'&&<OutletStaff admin readOnly={previewReadOnly} command={command}/>}
    {tab==='Suppliers'&&stock&&<><form onSubmit={async e=>{
     e.preventDefault();if(busy||previewReadOnly)return;
