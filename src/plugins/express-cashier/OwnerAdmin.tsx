@@ -67,7 +67,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    {previewReadOnly&&<p role="status">Read-only preview session — changes are blocked by the backend and must be made at https://pos.96degree.co.in.</p>}
    <p role="status">{note}</p>
    {tab==='Catalogue'&&<OpeningCatalogue admin readOnly={previewReadOnly} command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
-   {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
+   {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeCostReview command={command}/><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
    {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
     :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
@@ -141,4 +141,16 @@ function ManualBomDraft({command,readOnly}:{command:(op:string,input?:unknown)=>
  <button type="button" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,j)=>j!==i))}>Remove</button></div>)}
  <button type="button" disabled={lines.length>=500} onClick={()=>setLines(old=>[...old,{ingredientId:'',quantity:'',unit:'g'}])}>Add ingredient</button>
  <button type="submit" disabled={!products.length||!ingredients.length||new Set(lines.map(l=>l.ingredientId)).size!==lines.length}>{busy?'Saving…':'Save recipe draft'}</button></fieldset></form><p role="status">{message}</p></section>;
+}
+
+type CostRow={productId:string;recipeId:string|null;name:string;currentSellingPricePaise:number;ingredientCostPerServingPaise:number|null;suggestedSellingPricePaise:number|null;isFullyCosted:boolean;bomLinked:boolean;validationIssues:string[];uncostedIngredientIds:string[]};
+function RecipeCostReview({command}:{command:(op:string,input?:unknown)=>Promise<any>}){
+ const [rows,setRows]=useState<CostRow[]>([]),[note,setNote]=useState('Loading authoritative costing…'),[tick,refresh]=useState(0);
+ useEffect(()=>{let active=true;setRows([]);setNote('Loading authoritative costing…');
+  command('recipeCosting').then(v=>{if(!active)return;if(v.status!=='review_only'||!Array.isArray(v.items))throw Error('Unavailable');setRows(v.items);setNote('FIFO costing as of '+v.asOfDate+' · Owner approval required for price changes.');}).catch(()=>{if(active)setNote('Authoritative costing unavailable. No estimated prices shown.');});return()=>{active=false};
+ },[command,tick]);
+ const money=(v:number|null)=>v==null?'—':'₹'+(v/100).toFixed(2);
+ return <section><h3>Food costing · Ingredient cost × 3</h3><button type="button" onClick={()=>refresh(v=>v+1)}>Refresh costing</button><p role="status">{note}</p>
+ <div style={{overflowX:'auto'}}><table><thead><tr><th>Product</th><th>Current price</th><th>Food cost / serving</th><th>Suggested price</th><th>Review</th></tr></thead><tbody>{rows.map(r=><tr key={r.productId+':'+r.recipeId}><td>{r.name}</td><td>{r.currentSellingPricePaise>0?money(r.currentSellingPricePaise):'Disabled'}</td><td>{r.isFullyCosted&&r.bomLinked?money(r.ingredientCostPerServingPaise):'Incomplete'}</td><td>{r.isFullyCosted&&r.bomLinked?money(r.suggestedSellingPricePaise):'Not available'}</td><td>{r.isFullyCosted&&r.bomLinked?'Ready for owner review':(r.validationIssues??[]).join(', ')||'Incomplete BOM'}{r.uncostedIngredientIds?.length>0&&<small> Missing costs: {r.uncostedIngredientIds.join(', ')}</small>}</td></tr>)}</tbody></table></div>
+ <p>Suggestions never change the approved selling price. Use the catalogue price editor after review.</p></section>;
 }
