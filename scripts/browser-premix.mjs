@@ -6,9 +6,7 @@ try {
  const page=await browser.newPage();
  await page.goto('http://127.0.0.1:4178/tests/browser/index.html');
  await page.evaluate(async()=>{
-  const React=await import('/node_modules/.vite/deps/react.js');
-  const {createRoot}=await import('/node_modules/.vite/deps/react-dom_client.js');
-  const {PremixFifoReview}=await import('/src/plugins/express-cashier/PremixFifoReview.tsx');
+  const {mount}=await import('/tests/browser/premix.tsx');
   document.head.insertAdjacentHTML('beforeend','<style>body{font:16px system-ui;padding:32px;background:#faf8f4;color:#36221d}button,input,select{padding:10px;margin:6px;border-radius:8px;border:1px solid #ddd;background:white}button[aria-pressed=true]{background:#653721;color:white}fieldset{border:0}</style>');
   window.calls=[];
   const command=async(op,input)=>{
@@ -19,7 +17,7 @@ try {
    if(op!=='premixRegister')throw Error('Unexpected request');
    return {status:'ok',enabled:true,drafts:[],lots:[],history:[],masters:['Coffee Decoction','Coffee powder','Water'].map((name,i)=>({name,id:'test_'+i,unit:i===1?'g':'ml',active:i!==0,classification:i?'RAW_MATERIAL':'SEMI_FINISHED',version:0,shelfLifeDays:1}))};
   };
-  createRoot(document.querySelector('main')).render(React.createElement(PremixFifoReview,{command}));
+  mount(command);
  });
  const click=name=>page.getByRole('button',{name,exact:true}).first().click({timeout:10000});
  await click('Load register');await click('Prepare Coffee Decoction');
