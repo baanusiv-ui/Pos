@@ -1,3 +1,5 @@
+import {PremixFifoReview} from '../plugins/express-cashier/PremixFifoReview';
+import {callCandidateOwnerAdmin as productionRequest} from '../lib/posApiClient';
 import React, { useMemo, useState } from 'react';
 import {
   Bar,
@@ -1264,15 +1266,14 @@ export const LiveProductionView: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader title="Production & Semi-Finished" subtitle="Server-gated premix FIFO production status" onRefresh={() => void live.refresh()} loading={live.loading} />
-      <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-5 space-y-2 text-xs">
-        <p className="font-semibold text-sm">Production module status</p>
-        <p className="text-[#6B5D57] dark:text-[#B6A9A2]">
-          Semi-finished batch production writes require an authorized active session and enabled backend premix workflow (`premixFifoPreview` / `premixProductionAcceptance`).
-        </p>
-        <p className="font-mono-tabular">
-          Effective mode: {live.previewReadOnly ? 'Owner preview · Read only · No billing' : 'Live session'}
-        </p>
-      </div>
+      {live.role==='OWNER'?<PremixFifoReview readOnly={live.previewReadOnly} command={async(op,input)=>{
+        const token=await live.token();
+        if(!token)throw Error('Sign in again with Google.');
+        const {status,body}=await productionRequest(token,op,input);
+        if(status===403)throw Error('Verified owner access required. Preview sessions cannot save changes.');
+        if(!body.ok)throw Error('Request failed. Check ingredient units and refresh the register before retrying.');
+        return body.result;
+      }}/>:<p>Owner access required for recipe configuration and FIFO costing.</p>}
     </div>
   );
 };
