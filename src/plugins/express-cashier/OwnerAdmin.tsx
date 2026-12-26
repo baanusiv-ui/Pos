@@ -67,7 +67,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    {previewReadOnly&&<p role="status">Read-only preview session — changes are blocked by the backend and must be made at https://pos.96degree.co.in.</p>}
    <p role="status">{note}</p>
    {tab==='Catalogue'&&<OpeningCatalogue admin readOnly={previewReadOnly} command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
-   {tab==='Recipe drafts'&&<><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
+   {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
    {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
     :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
@@ -106,4 +106,39 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
     }}/>}
   </div>
  </div>;
+}
+
+function ManualBomDraft({command,readOnly}:{command:(op:string,input?:unknown)=>Promise<any>;readOnly:boolean}){
+ const [products,setProducts]=useState<{id:string;name:string}[]>([]);
+ const [ingredients,setIngredients]=useState<{id:string;name:string;unit:string}[]>([]);
+ const [lines,setLines]=useState([{ingredientId:'',quantity:'',unit:'g'}]);
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const saving=React.useRef(false);
+ useEffect(()=>{let active=true;Promise.all([command('billingMenu'),command('catalogue')]).then(([menu,cat])=>{
+  if(active){setProducts(Array.isArray(menu.products)?menu.products:[]);setIngredients(Array.isArray(cat.ingredients)?cat.ingredients:[]);}
+ }).catch(()=>{if(active)setMessage('Product or ingredient list unavailable.');});return()=>{active=false};},[command]);
+ if(readOnly)return null;
+ return <section><h3>New recipe / BOM draft</h3><p>Save a versioned draft only. No inventory, approved recipe or selling price changes.</p>
+ <form onSubmit={async e=>{
+  e.preventDefault();if(saving.current||readOnly)return;
+  const v=new FormData(e.currentTarget);
+  const drafts=[{productId:String(v.get('product')),version:Number(v.get('version')),yieldPortions:Number(v.get('yield')),lines:lines.map(l=>({...l,quantity:Number(l.quantity)}))}];
+  saving.current=true;setBusy(true);setMessage('');
+  try{const review=await command('reviewBomDrafts',{drafts});
+   if(review.status!=='review'||!review.token||!review.requestId)throw Error('Review unavailable');
+   const result=await command('saveBomDrafts',{drafts,token:review.token,requestId:review.requestId});
+   if(!['saved','already_saved'].includes(result.status)||result.count!==1)throw Error('Unconfirmed');
+   setMessage('Recipe draft saved. Review and approve the version separately.');
+  }catch{setMessage('Draft save not confirmed. Check ingredient units, existing recipe version and owner access before retrying.');}
+  finally{saving.current=false;setBusy(false);}
+ }}>
+ <fieldset disabled={busy}><label>Product<select name="product" required defaultValue=""><option value="">Select product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select></label>
+ <label>New recipe version<input name="version" type="number" min="1" max="1000000" step="1" required/></label>
+ <label>Batch yield (portions)<input name="yield" type="number" min="1" max="100000" step="1" defaultValue="1" required/></label>
+ {lines.map((l,i)=><div key={i}><label>Ingredient<select required value={l.ingredientId} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,ingredientId:e.target.value}:x))}><option value="">Select ingredient</option>{ingredients.map(x=><option key={x.id} value={x.id}>{x.name} · {x.unit}</option>)}</select></label>
+ <label>Quantity<input required type="number" min="0.000001" max="100000000" step="0.000001" value={l.quantity} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,quantity:e.target.value}:x))}/></label>
+ <label>Unit<select value={l.unit} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,unit:e.target.value}:x))}>{['g','kg','ml','l','nos'].map(u=><option key={u}>{u}</option>)}</select></label>
+ <button type="button" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,j)=>j!==i))}>Remove</button></div>)}
+ <button type="button" disabled={lines.length>=500} onClick={()=>setLines(old=>[...old,{ingredientId:'',quantity:'',unit:'g'}])}>Add ingredient</button>
+ <button type="submit" disabled={!products.length||!ingredients.length||new Set(lines.map(l=>l.ingredientId)).size!==lines.length}>{busy?'Saving…':'Save recipe draft'}</button></fieldset></form><p role="status">{message}</p></section>;
 }
