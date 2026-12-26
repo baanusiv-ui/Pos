@@ -410,7 +410,7 @@ function GoogleOwner({client,clientId,capabilities}:{client:Client;clientId:stri
     {info.showApprovedOrigins&&<div className="auth-links">
      {APPROVED_POS_ORIGINS.map(url=><a key={url} href={url} rel="noopener">{ta?'திற: ':'Open '}{url.replace('https://','')}</a>)}
     </div>}
-    <button type="button" onClick={logout}>{ta?'மீண்டும் முயற்சி':'Retry'}</button>
+    <button type="button" onClick={()=>{if(reason==='COOKIE_MISSING'){epoch.current++;setReason('SESSION_CHECK');setState('login');}else void logout();}}>{ta?'மீண்டும் முயற்சி':'Retry'}</button>
    </div>;
   })()}
  </main>;
