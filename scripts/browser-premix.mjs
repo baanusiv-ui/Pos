@@ -21,6 +21,7 @@ try {
  });
  const click=name=>page.getByRole('button',{name,exact:true}).first().click({timeout:10000});
  await click('Load register');await click('Prepare Coffee Decoction');
+ await page.getByText(/Shelf life · 48 hours from production/).waitFor({timeout:10000});
  await page.screenshot({path:'premix-recipe.png',fullPage:true});
  await click('Save recipe draft');
  await page.getByText(/Recipe draft saved/).waitFor({timeout:10000});
@@ -34,5 +35,6 @@ try {
  const calls=await page.evaluate(()=>window.calls);
  assert.deepEqual(calls.map(c=>c[0]),['premixRegister','savePremixConfig','premixRegister','recipeDraftSnapshot','premixFifoPreview']);
  assert.deepEqual(calls[1][1].lines.map(l=>[l.quantity,l.unit]),[[250,'g'],[1250,'ml']]);
+ assert.equal(calls[1][1].shelfLifeDays,2);
  assert.equal(calls[4][1].actualYieldQty,800);
 }finally{await browser.close()}
