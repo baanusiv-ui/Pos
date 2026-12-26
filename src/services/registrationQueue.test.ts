@@ -6,8 +6,11 @@ describe('registration queue paste',()=>{
  it('parses inactive counted outputs without inferring metadata or approval',()=>{
  const [r]=parseRegistrationQueue(paste(row));expect(r.id).toBe('ing_fixture');expect(r.fields.unit).toBe('nos');expect(r.fields.reorderLevel).toBeNull();expect(r.fields.perishable).toBe('');
  });
+ it('accepts metric inactive outputs',()=>{
+  for(const unit of ['ml','l','kg','g']){const copy=[...row];copy[3]=unit;expect(parseRegistrationQueue(paste(copy))[0].fields.unit).toBe(unit)}
+ });
  it('rejects invalid unit, fractional counted threshold and automatic approval',()=>{
- for(const [i,v] of [[3,'ml'],[6,'1.5'],[9,'Active'],[10,'NEW']] as const){const copy=[...row];copy[i]=v;expect(()=>parseRegistrationQueue(paste(copy))).toThrow();}
+ for(const [i,v] of [[3,'oz'],[6,'1.5'],[9,'Active'],[10,'NEW']] as const){const copy=[...row];copy[i]=v;expect(()=>parseRegistrationQueue(paste(copy))).toThrow();}
  });
  it('rejects duplicate canonical identity and names',()=>{
  expect(()=>parseRegistrationQueue(paste(row,[...row]))).toThrow();
