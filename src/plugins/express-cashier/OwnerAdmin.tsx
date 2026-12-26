@@ -67,7 +67,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    {previewReadOnly&&<p role="status">Read-only preview session — changes are blocked by the backend and must be made at https://pos.96degree.co.in.</p>}
    <p role="status">{note}</p>
    {tab==='Catalogue'&&<OpeningCatalogue admin readOnly={previewReadOnly} command={command} close={back} openInventory={()=>select('Inventory')} openExpenses={()=>select('Finance')}/>}
-   {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeCostReview command={command}/><RecipeDraftReview load={loadDrafts}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
+   {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeCostReview command={command}/><RecipeDraftReview load={loadDrafts} readOnly={previewReadOnly}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
    {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
     :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
