@@ -6,7 +6,7 @@ function Entry({command,configs}:{configs:Config[];command:(op:string,input?:unk
  const version=configs.find(c=>c.outputId+' / '+c.version===source);
  const [unit,setUnit]=useState('g');
  const [expiry,setExpiry]=useState(''),[acceptance,setAcceptance]=useState<{status:string;issues?:string[];rawCostPaise?:number;wasteCostPaise?:number;outputValuePaise?:number;unitCostPaise?:number}>();
- const [batch,setBatch]=useState('PM002'),[yieldText,setYield]=useState(''),[busy,setBusy]=useState(false),[result,setResult]=useState<Preview>(),[error,setError]=useState('');
+ const [batch,setBatch]=useState(''),[yieldText,setYield]=useState(''),[busy,setBusy]=useState(false),[result,setResult]=useState<Preview>(),[error,setError]=useState('');
  const review=async(e:React.FormEvent)=>{e.preventDefault();if(busy)return;setBusy(true);setResult(undefined);setAcceptance(undefined);setError('');
   try{
    if(version){
@@ -24,7 +24,7 @@ function Entry({command,configs}:{configs:Config[];command:(op:string,input?:unk
  };
  const rupees=(v:number|null|undefined,precision=2)=>typeof v==='number'?'₹'+(v/100).toFixed(precision):'Pending';
  return <section aria-label="Semi-finished FIFO costing"><h3>Production Entry · FIFO Costing</h3><p>Read-only FIFO/FEFO estimate using eligible POS lots and measured usable output. Does not post production or alter stock.</p>
- <form className="flex flex-wrap items-end gap-3" onSubmit={review}><label>Recipe source <select disabled={busy} value={source} onChange={e=>{choose(e.target.value);setUnit(configs.find(c=>c.outputId+' / '+c.version===e.target.value)?.unit??'g');setYield('');setResult(undefined);setAcceptance(undefined)}}><option value="">Workbook batch</option>{configs.map(c=><option key={c.outputId+' / '+c.version}>{c.outputId+' / '+c.version}</option>)}</select></label>{!version&&<label>Batch SKU <input required maxLength={100} value={batch} disabled={busy} onChange={e=>{setBatch(e.target.value);setResult(undefined);setAcceptance(undefined)}}/></label>}<label>Output unit <select value={unit} disabled={busy||!!version} onChange={e=>{setUnit(e.target.value);setResult(undefined);setAcceptance(undefined)}}>{units.map(u=><option key={u}>{u}</option>)}</select></label><label>Measured usable output <input required type="number" min="0.000001" step="0.000001" value={yieldText} disabled={busy} onChange={e=>{setYield(e.target.value);setResult(undefined);setAcceptance(undefined)}}/></label>{!version&&<label>Validated expiry (optional for production rehearsal) <input type="date" value={expiry} disabled={busy} onChange={e=>{setExpiry(e.target.value);setAcceptance(undefined)}}/></label>}<button disabled={busy}>Preview FIFO cost</button></form>
+ <form className="flex flex-wrap items-end gap-3 [&_input]:border [&_input]:p-2 [&_select]:border [&_select]:p-2 [&_button]:rounded-lg [&_button]:bg-amber-900 [&_button]:text-white [&_button]:p-2" onSubmit={review}><label>Recipe source <select disabled={busy} value={source} onChange={e=>{choose(e.target.value);setUnit(configs.find(c=>c.outputId+' / '+c.version===e.target.value)?.unit??'g');setYield('');setResult(undefined);setAcceptance(undefined)}}><option value="">Workbook batch</option>{configs.map(c=><option key={c.outputId+' / '+c.version}>{c.outputId+' / '+c.version}</option>)}</select></label>{!version&&<label>Batch SKU <input required maxLength={100} value={batch} disabled={busy} onChange={e=>{setBatch(e.target.value);setResult(undefined);setAcceptance(undefined)}}/></label>}<label>Output unit <select value={unit} disabled={busy||!!version} onChange={e=>{setUnit(e.target.value);setResult(undefined);setAcceptance(undefined)}}>{units.map(u=><option key={u}>{u}</option>)}</select></label><label>Measured usable output <input required type="number" min="0.000001" step="0.000001" value={yieldText} disabled={busy} onChange={e=>{setYield(e.target.value);setResult(undefined);setAcceptance(undefined)}}/></label>{!version&&<label>Validated expiry (optional for production rehearsal) <input type="date" value={expiry} disabled={busy} onChange={e=>{setExpiry(e.target.value);setAcceptance(undefined)}}/></label>}<button disabled={busy}>Preview FIFO cost</button></form>
  <p role="status">{error}</p>{result&&<><h4>{result.outputName}</h4><p>Estimated batch cost: {rupees(result.batchCostPaise)} · Cost per {unit} {rupees(result.costPerUnitPaise,4)}</p>
  {result.issues?.map((x,i)=><p key={i}>{x}</p>)}<ul>{result.lines?.map(l=><li key={l.sourceId}>{l.name} · {l.quantity} {l.unit} · {l.masterId??'Unmatched'} · {rupees(l.costPaise)}{l.shortfall?' · Shortfall '+l.shortfall+' '+l.storageUnit:''}</li>)}</ul><p>Recheck stock and approval in a production transaction before posting.</p>{acceptance&&<section><h4>Approved production rehearsal: {acceptance.status}</h4>{acceptance.issues?.map((x,i)=><p key={i}>{x}</p>)}{acceptance.status==='rehearsed'&&<p>Raw cost {rupees(acceptance.rawCostPaise)} · Waste expense {rupees(acceptance.wasteCostPaise)} · Output stock value {rupees(acceptance.outputValuePaise)} · Ledger cost per {unit} {rupees(acceptance.unitCostPaise,4)}</p>}<p>Diagnostic only; production posting is not enabled.</p></section>}</>}
  </section>;
@@ -87,6 +87,24 @@ export function PremixFifoReview({command,readOnly=false}:{command:(op:string,in
   }catch(e){say(e instanceof Error?e.message:'Verify recipe version and active masters.')}
   finally{wait(false)}
  };
+ const register=async(e:React.FormEvent<HTMLFormElement>)=>{
+  e.preventDefault();
+  if(busy||!data||readOnly)return;
+  const form=e.currentTarget,values=new FormData(form);
+  const id=String(values.get('id')).trim(),name=String(values.get('name')).trim();
+  const key=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu,'');
+  if(!key(name)||masters.some(m=>m.id===id||key(m.name)===key(name))){say('Existing ID or name. Select the existing ingredient or reconcile the register.');return}
+  wait(true);say('');
+  try{
+   const items=[{id,name,unit:values.get('unit'),category:'Premix',perishable:true,shelfLifeDays:Number(values.get('days')),reorderLevel:0}];
+   const review=await command('reviewIngredientRegistration',{items});
+   if(review?.status!=='review'||!review.token||review.added?.length!==1||review.added[0].active!==false||review.added[0].id!==id||review.added[0].defaultClassification!=='SEMI_FINISHED')throw Error('Inactive master registration unavailable. Check server flags.');
+   const result=await command('saveIngredientRegistration',{items,token:review.token});
+   if(result?.status!=='saved')throw Error('Registration unconfirmed. Reload the register.');
+   form.reset();setData(undefined);say('Inactive output registered. Reload to configure its recipe.');
+  }catch(e){say(e instanceof Error?e.message:'Registration failed. Check the register.')}
+  finally{wait(false)}
+ };
  const coffee=()=>{
   const find=(name:string)=>masters.filter(m=>m.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')===name);
   const [out,powder,water]=['coffee decoction','coffee powder','water'].map(find);
@@ -111,6 +129,15 @@ export function PremixFifoReview({command,readOnly=false}:{command:(op:string,in
      {outputs.map(m=><div key={m.id} className="flex items-center justify-between border-b py-2"><span>{m.name} · {m.unit} · {m.active?'Active':'Inactive'} · {m.id} · Latest draft {latest(m.id)?.version??'—'}</span><button className={field} onClick={()=>edit(m)}>Add/Edit Recipe</button></div>)}
      {!outputs.length&&<p>Register a semi-finished ingredient to begin.</p>}
     </>}
+    {tab==='Register'&&!readOnly&&<details><summary>Register inactive output</summary>
+     <form onSubmit={register} className="flex flex-wrap gap-2 items-end">
+      <label>New ID <input name="id" required pattern="ing_[a-z0-9_]{1,80}" placeholder="ing_…" className={field}/></label>
+      <label>Name <input name="name" required maxLength={120} className={field}/></label>
+      <label>Storage unit <select name="unit" className={field}>{units.map(u=><option key={u}>{u}</option>)}</select></label>
+      <label>Shelf life (days) <input name="days" type="number" required min="1" max="3650" className={field}/></label>
+      <button className={action}>Register perishable output</button>
+     </form><p>Creates an inactive ingredient with zero reorder level. No sale item or stock will be created.</p>
+    </details>}
     {tab==='Register'&&<BomVersionReview command={command} readOnly={readOnly}/>}
     {tab==='Add/Edit Recipe'&&draft&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();void request(true)}}>
      <h3>{master(draft.outputId)?.name} · Version {draft.version}</h3>

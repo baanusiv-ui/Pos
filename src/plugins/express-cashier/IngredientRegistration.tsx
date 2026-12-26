@@ -39,7 +39,7 @@ export function IngredientRegistration({candidates,token,busy,setBusy}:{candidat
  }
  return <section aria-label="Ingredient registration">
   <h3>Register ingredients at zero stock</h3>
-  <p>Confirm storage units, reorder levels and perishability. Packaging uses nos; Premix uses g or whole nos and is created inactive until its approved production recipe is linked. Supplier and purchase costs must come from real receipts. No stock or finance entry is created.</p>
+  <p>Confirm storage units, reorder levels and perishability. Packaging uses nos; Premix uses g, kg, ml, l or whole nos and is created inactive until its approved production recipe is linked. Supplier and purchase costs must come from real receipts. No stock or finance entry is created.</p>
   {packagingOnly&&<p>{candidates.length} packaging items · zero reorder level (unless edited) · non-perishable · zero stock.</p>}
   <details open={!packagingOnly}><summary>Edit storage and reorder details</summary>
   {candidates.map(c=><fieldset key={c.id} disabled={busy}><legend>{c.name} · {c.id} · {String(c.fields.unit)}</legend>

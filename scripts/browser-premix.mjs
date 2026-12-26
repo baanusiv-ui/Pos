@@ -25,6 +25,7 @@ try {
  await click('Save recipe draft');
  await page.getByText(/Recipe draft saved/).waitFor({timeout:10000});
  await click('Production Entry');
+ await page.getByLabel('Batch SKU').fill('TEST_DECOCTION');
  await page.getByLabel('Output unit').selectOption('ml');
  await page.getByLabel('Measured usable output').fill('800');
  await click('Preview FIFO cost');
