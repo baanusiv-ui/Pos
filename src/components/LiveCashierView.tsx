@@ -27,6 +27,8 @@ import {
 import { callCandidateCashier } from '../lib/posApiClient';
 import { billingCategory, displayedProducts } from '../services/menuDisplay';
 import type { Product } from '../types/domain';
+import type {CheckoutInput} from '../engines/sharedCheckoutEngine';
+import {cashPendingKey, makeCashOrder, verifiedCashReceipt, withCashLock} from './liveCashCheckout';
 
 interface LiveCartLine {
   product: Product;
@@ -39,7 +41,7 @@ interface ServerHeldBill {
   id: string;
   label: string;
   createdAt?: string;
-  lines: { productId: string; quantity: number }[];
+  lines: { productId: string; qty?: number; quantity?: number; unitPricePaise?: number }[];
 }
 
 function getSlotProducts(products: Product[], totalSlots: number): (Product | null)[] {
@@ -50,7 +52,7 @@ function getSlotProducts(products: Product[], totalSlots: number): (Product | nu
 
 export const LiveCashierView: React.FC = () => {
   const live = useLiveBackend();
-  const { language } = useBusinessOS();
+  const { language, sessionUser } = useBusinessOS();
   const ta = language === 'ta';
 
   const [search, setSearch] = useState('');
@@ -67,6 +69,10 @@ export const LiveCashierView: React.FC = () => {
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const lastEnterTsRef = useRef<number>(0);
+  const posting=useRef(false);
+  const pendingKey=sessionUser?cashPendingKey(sessionUser.uid,sessionUser.branchId):null;
+  const [pendingCash,setPendingCash]=useState(false);
+  useEffect(()=>{try{setPendingCash(!!pendingKey&&!!localStorage.getItem(pendingKey));}catch{setPendingCash(true);}},[pendingKey]);
 
   const canMutate = live?.canMutate === true;
   const readOnly = !canMutate;
@@ -136,7 +142,7 @@ export const LiveCashierView: React.FC = () => {
               label: typeof h.label === 'string' ? h.label : 'Held bill',
               createdAt: typeof h.createdAt === 'string' ? h.createdAt : undefined,
               lines: Array.isArray(h.lines)
-                ? (h.lines as { productId: string; quantity: number }[])
+                ? (h.lines as ServerHeldBill['lines'])
                 : [],
             })),
           );
@@ -193,7 +199,7 @@ export const LiveCashierView: React.FC = () => {
   const totalItems = useMemo(() => lines.reduce((sum, l) => sum + l.qty, 0), [lines]);
 
   const handleHoldCart = useCallback(async () => {
-    if (!live || lines.length === 0 || busy) return;
+    if (!live || lines.length === 0 || busy || pendingCash) return;
     if (readOnly) {
       setFeedback('Owner preview · Read only · No billing');
       return;
@@ -213,7 +219,7 @@ export const LiveCashierView: React.FC = () => {
           label: `${orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'} · ${totalItems} item(s)`,
           orderType,
           discountPercent: 0,
-          lines: lines.map(l => ({ productId: l.product.id, quantity: l.qty })),
+          lines: lines.map(l => ({ productId: l.product.id, qty: l.qty, modifierIds: [], unitPricePaise: l.unitPricePaise })),
         },
       });
       if (!res.ok) {
@@ -229,10 +235,10 @@ export const LiveCashierView: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  }, [live, lines, busy, readOnly, isShiftOpen, activeShift?.id, ta, orderType, totalItems]);
+  }, [live, lines, busy, pendingCash, readOnly, isShiftOpen, activeShift?.id, ta, orderType, totalItems]);
 
   const handleRetrieveBill = useCallback(async (held: ServerHeldBill) => {
-    if (!live || readOnly || !isShiftOpen || !activeShift?.id || busy) return;
+    if (!live || readOnly || !isShiftOpen || !activeShift?.id || busy || pendingCash) return;
     if (lines.length > 0) {
       setFeedback(ta ? 'தற்போதைய பில்லை காலி செய்யவும்.' : 'Clear or hold current cart before retrieving.');
       return;
@@ -241,25 +247,19 @@ export const LiveCashierView: React.FC = () => {
     try {
       const tok = await live.token();
       if (!tok) throw new Error('Session expired.');
-      const res = await callCandidateCashier(tok, {
-        op: 'retrieve',
-        shiftId: activeShift.id,
-        input: { id: held.id },
+      // Validate the entire saved cart against the current catalogue before
+      // claiming it. Never silently lose an unavailable or malformed line.
+      const byId=new Map(products.map((p,i)=>[p.id,{product:p,code:String(i+1).padStart(2,'0')}]));
+      const restored:LiveCartLine[]=held.lines.map(hl=>{
+        const match=byId.get(hl.productId),qty=hl.qty??hl.quantity;
+        if(!match?.product||!match.product.available||!Number.isSafeInteger(qty)||qty!<=0||
+           (hl.unitPricePaise!==undefined&&hl.unitPricePaise!==match.product.pricePaise))throw Error('Held bill has a changed product or price. Keep it held for review.');
+        return {product:match.product,qty:qty!,unitPricePaise:match.product.pricePaise,code:match.code};
       });
-      if (!res.ok) throw new Error(`Retrieve failed (HTTP ${res.status})`);
-      const byId = new Map(productWithCodes.filter(s => s.product).map(s => [s.product!.id, s]));
-      const restored: LiveCartLine[] = [];
-      for (const hl of held.lines) {
-        const match = byId.get(hl.productId);
-        if (match?.product) {
-          restored.push({
-            product: match.product,
-            qty: hl.quantity,
-            unitPricePaise: match.product.pricePaise,
-            code: match.code,
-          });
-        }
-      }
+      if(!restored.length)throw Error('Held bill is empty.');
+      const res=await callCandidateCashier(tok,{op:'retrieve',shiftId:activeShift.id,input:{id:held.id}});
+      const body=await res.json().catch(()=>null);
+      if(!res.ok||body?.ok!==true||body.result?.id!==held.id)throw Error('Retrieve not confirmed. Refresh held bills before retrying.');
       setLines(restored);
       setHeldBills(prev => prev.filter(h => h.id !== held.id));
       setShowHeld(false);
@@ -270,57 +270,65 @@ export const LiveCashierView: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  }, [live, readOnly, isShiftOpen, activeShift?.id, busy, lines.length, ta, productWithCodes]);
+  }, [live, readOnly, isShiftOpen, activeShift?.id, busy, pendingCash, lines.length, ta, products]);
 
   const handleCheckout = useCallback(async () => {
-    if (!live || lines.length === 0 || busy) return;
-    if (readOnly) {
-      setFeedback('Owner preview · Read only · No billing');
+    if (!live || lines.length === 0 || busy || posting.current || pendingCash || !sessionUser || !pendingKey) return;
+    if (readOnly || !isShiftOpen || !activeShift?.id || paymentMode!=='CASH') {
+      setFeedback('Only an authorized open shift can collect cash. Other payment methods remain on hold.');
       return;
     }
-    if (!isShiftOpen || !activeShift?.id) {
-      setFeedback('Open an authorized shift before billing.');
-      return;
-    }
-    if (paymentMode === 'SPLIT') {
-      setFeedback('Split tender requires verified terminal breakdown. Select CASH, UPI, or CARD.');
-      return;
-    }
-    setBusy(true);
-    try {
+    posting.current=true;setBusy(true);
+    try {await withCashLock(pendingKey,async()=>{
+      if(localStorage.getItem(pendingKey)){setPendingCash(true);throw Error('Check the original cash bill before collecting again.');}
       const tok = await live.token();
-      if (!tok) throw new Error('Session expired.');
-      const txId = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `tx_${Date.now()}`;
-      const res = await callCandidateCashier(tok, {
-        op: 'checkout',
-        shiftId: activeShift.id,
-        input: {
-          txId,
-          shiftId: activeShift.id,
-          orderType,
-          discountPercent: 0,
-          lines: lines.map(l => ({ productId: l.product.id, quantity: l.qty })),
-          splits: [{ method: paymentMode, amountPaise: totalPaise }],
-          phone: null,
-        },
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok || body?.ok !== true) {
-        const code = typeof body?.code === 'string' ? ` (${body.code})` : '';
-        throw new Error(`Checkout rejected${code}. Verify bill history before retrying.`);
-      }
-      setLines([]);
-      setSelectedLineId(null);
-      setFeedback(`Bill confirmed · ${formatINR(totalPaise)} (${paymentMode})`);
-      void live.refresh();
-    } catch (e) {
-      setFeedback(e instanceof Error ? e.message : 'Payment not confirmed. Check bill history before retrying.');
-    } finally {
-      setBusy(false);
-    }
-  }, [live, lines, busy, readOnly, isShiftOpen, activeShift?.id, paymentMode, orderType, totalPaise]);
+      if (!tok) throw Error('Session expired.');
+      const stateResponse=await callCandidateCashier(tok,{op:'state'});
+      const stateBody=await stateResponse.json().catch(()=>null);
+      if(!stateResponse.ok||stateBody?.ok!==true)throw Error('Register not ready. No payment was posted.');
+      const order=makeCashOrder(stateBody.result,{uid:sessionUser.uid,branchId:sessionUser.branchId,shiftId:activeShift.id},lines,orderType,crypto.randomUUID());
+      const serialized=JSON.stringify(order);
+      // Re-read the scoped pending record immediately before posting. Preserve
+      // the exact signed quote and transaction ID through a lost response.
+      if(localStorage.getItem(pendingKey)){setPendingCash(true);throw Error('Another pending bill needs reconciliation.');}
+      localStorage.setItem(pendingKey,serialized);setPendingCash(true);
+      const res=await callCandidateCashier(tok,{op:'checkout',shiftId:order.shiftId,input:order});
+      const body=await res.json().catch(()=>null);
+      if(!res.ok||body?.ok!==true||!verifiedCashReceipt(order,body.result))throw Error('Checkout not confirmed. Check the original saved bill before collecting again.');
+      if(localStorage.getItem(pendingKey)!==serialized)throw Error('Saved order changed. Verify bill history.');
+      localStorage.removeItem(pendingKey);setPendingCash(false);
+      setLines([]);setSelectedLineId(null);
+      setFeedback('Cash bill confirmed · '+body.result.sale.billNumber);void live.refresh();
+    });} catch(e){setFeedback(e instanceof Error?e.message:'Payment not confirmed. Check the original bill.');}
+    finally{posting.current=false;setBusy(false);}
+  },[live,lines,busy,pendingCash,sessionUser,pendingKey,readOnly,isShiftOpen,activeShift?.id,paymentMode,orderType]);
+
+  const checkPendingCash=useCallback(async(retry=false)=>{
+    if(!live||readOnly||!pendingKey||posting.current)return;
+    posting.current=true;setBusy(true);
+    try{await withCashLock(pendingKey,async()=>{
+     const raw=localStorage.getItem(pendingKey);
+     if(!raw){setPendingCash(false);return;}
+     const order=JSON.parse(raw) as CheckoutInput;
+     if(order.receiptContact||order.payments?.length!==1||order.payments[0].method!=='CASH')throw Error('Review the original transaction in register history.');
+     const tok=await live.token();if(!tok)throw Error('Session expired.');
+     const response=await callCandidateCashier(tok,{op:'reconcile',input:order});
+     const body=await response.json().catch(()=>null);
+     if(!response.ok||body?.ok!==true)throw Error('Original bill status is unavailable. Do not collect cash again.');
+     let billNumber:string|undefined;
+     if(body.result?.status==='ACKNOWLEDGED'&&body.result.saleId===order.txId&&typeof body.result.billNumber==='string')billNumber=body.result.billNumber;
+     else if(body.result?.status==='UNACKNOWLEDGED'){
+      if(!retry){setFeedback('No acknowledged bill found. Retry the original saved cash bill only; do not collect again.');return;}
+      const res=await callCandidateCashier(tok,{op:'checkout',shiftId:order.shiftId,input:order});
+      const result=await res.json().catch(()=>null);
+      if(res.ok&&result?.ok===true&&verifiedCashReceipt(order,result.result))billNumber=result.result.sale.billNumber;
+     }
+     if(!billNumber||localStorage.getItem(pendingKey)!==raw)throw Error('Original bill not confirmed. Keep the saved order and check again.');
+     localStorage.removeItem(pendingKey);setPendingCash(false);setLines([]);setSelectedLineId(null);
+     setFeedback('Original cash bill confirmed · '+billNumber);void live.refresh();
+    });}catch(e){setFeedback(e instanceof Error?e.message:'Cash bill status unavailable.');}
+    finally{posting.current=false;setBusy(false);}
+  },[live,readOnly,pendingKey]);
 
   const handleKeyAction = useCallback(
     (key: string, code?: string) => {
@@ -362,9 +370,9 @@ export const LiveCashierView: React.FC = () => {
       } else if (action.type === 'PAY_CASH') {
         setPaymentMode('CASH');
       } else if (action.type === 'PAY_UPI') {
-        setPaymentMode('UPI');
+        setFeedback('UPI payments remain on hold.');
       } else if (action.type === 'PAY_SPLIT') {
-        setPaymentMode('SPLIT');
+        setFeedback('Split payments remain on hold.');
       } else if (action.type === 'INVALID_CODE') {
         setFeedback(`Invalid entry: ${action.code}`);
       }
@@ -774,6 +782,7 @@ export const LiveCashierView: React.FC = () => {
             data-testid="cashier-payment-footer"
             className="shrink-0 border-t border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pt-2.5 space-y-2"
           >
+            {pendingCash&&<div role="alert" className="text-xs space-y-1"><p>Pending cash bill. Do not collect again.</p><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash()}>Check original bill</button><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash(true)}>Retry original bill</button></div>}
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
                 {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
@@ -788,7 +797,9 @@ export const LiveCashierView: React.FC = () => {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setPaymentMode(m)}
+                  onClick={() => m==='CASH'&&setPaymentMode(m)}
+                  disabled={m!=='CASH'}
+                  title={m==='CASH'?'Cash available when the shift is open':'Payment on hold'}
                   className={`py-2 rounded-lg text-[11px] font-semibold border ${
                     paymentMode === m
                       ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]'
@@ -804,7 +815,7 @@ export const LiveCashierView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleHoldCart()}
-                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy}
+                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy || pendingCash}
                 className="min-h-[42px] px-2.5 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <PauseCircle className="w-4 h-4" />
@@ -832,7 +843,7 @@ export const LiveCashierView: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy}
+                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy || pendingCash}
                 onClick={() => void handleCheckout()}
                 className="min-h-[42px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
               >
