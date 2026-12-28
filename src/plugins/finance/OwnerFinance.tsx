@@ -31,7 +31,9 @@ const MESSAGES: Record<string, string> = {
   INVESTOR_REQUIRED: 'Enter the investor name.',
   PETTY_CASH_MUST_BE_CASH: 'Petty cash expenses are paid in cash.',
   NOT_INSTALLED: 'The finance database tables are not installed yet. Ask the administrator to apply the finance migration.',
-  FORBIDDEN: 'Owner sign-in with authenticator verification is required.',
+  FORBIDDEN: 'Owner authorization is required. Sign in with your authorized account.',
+  PREVIEW_READ_ONLY: 'This preview is read-only. Open the production POS to add entries.',
+  GOOGLE_REVERIFY_REQUIRED: 'Sign in again with Google to continue.',
 };
 const say = (code?: string) => MESSAGES[code ?? ''] ?? 'Could not complete this request. Check the details and try again.';
 const parseRupees = (s: string) => (/^\d{1,7}(\.\d{1,2})?$/.test(s.trim()) ? Math.round(Number(s.trim()) * 100) : NaN);
@@ -59,7 +61,7 @@ async function toAttachment(file: File) {
   return { name: file.name.replace(/\.[^.]+$/, '') + (mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.pdf'), mime, base64: btoa(bin) };
 }
 
-export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin, initialEntryType }: { initialEntryType?:EntryType; admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
+export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin, initialEntryType, embedded=false }: { embedded?:boolean; initialEntryType?:EntryType; admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
   const live=useLiveBackend();
   const activeDrawer=live?.role==='OWNER'&&!live.previewReadOnly&&!live.workspace.error?live.workspace.data?.active:undefined;
   const [drawerShiftId,setDrawerShiftId]=useState<string|null>(null);
@@ -120,7 +122,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   });
 
   async function save(confirmDuplicate = false) {
-    if (readOnly || busy || inFlight.current) return;
+    if (readOnly || busy || inFlight.current || !ledgerLoaded) return;
     const amountPaise = parseRupees(form.amount);
     if (!Number.isFinite(amountPaise) || amountPaise < 1) { setMessage(say('INVALID_AMOUNT')); return; }
     if(drawerShiftId&&(!activeDrawer?.drawerCapitalEnabled||activeDrawer.id!==drawerShiftId||
@@ -182,7 +184,8 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   const isIn = form.entryType === 'OWNER_CAPITAL' || form.entryType === 'ADDITIONAL_CAPITAL';
   const Money = ({ p, sign }: { p: number; sign?: boolean }) => <span className={p < 0 ? 'neg' : ''}>{sign && p > 0 ? '+' : ''}{formatINR(p)}</span>;
 
-  return <main className="auth fin">
+  const Container=embedded?'section':'main';
+  return <Container className={embedded?"auth fin fin-embedded":"auth fin"}>
     <header className="fin-head">
       <h1>Investments &amp; Expenses</h1>
       <div className="fin-actions">{openRegister && <button type="button" onClick={openRegister}>{readOnly||admin?'Owner dashboard':'Open register'}</button>}<button type="button" onClick={logout}>Sign out</button></div>
@@ -214,7 +217,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
       {!readOnly&&<button type="button" onClick={() => setTab('add')}>Add entry</button>}
     </section>}
 
-    {rows !== null && !readOnly && tab === 'add' && <form onSubmit={e => { e.preventDefault(); void save(false); }}>
+    {!readOnly && tab === 'add' && <form onSubmit={e => { e.preventDefault(); void save(false); }}>
       <p>Inventory purchases flow into finance automatically. Do not record them again here.</p>
       <label>Entry type<select disabled={!!drawerShiftId||busy} value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>{ENTRY_TYPES.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}</select></label>
       {needsCategory && <label>Category<select value={form.category} onChange={e => set('category', e.target.value)}>{EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
@@ -238,7 +241,8 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
       <label>Bill or receipt (optional photo or PDF, under 1.5 MB)<input type="file" disabled={busy||drawerUncertain} accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
       {dupAsk && <div role="alert" className="fin-warn"><p>{say('DUPLICATE_ENTRY')} Record it again only if this is a genuine second purchase.</p>
         <button type="button" disabled={busy} onClick={() => void save(true)}>Record anyway</button><button type="button" onClick={() => setDupAsk(false)}>Cancel</button></div>}
-      <button disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
+       {!ledgerLoaded&&<p role="status">Save is unavailable until the ledger has loaded. <button type="button" onClick={()=>void reload()}>Retry loading ledger</button></p>}
+      <button disabled={busy||!ledgerLoaded}>{busy ? 'Saving…' : 'Save entry'}</button>
       <p className="notice">Entries cannot be edited or deleted. A mistake is corrected with an audited reversal.</p>
     </form>}
 
@@ -303,5 +307,5 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
         <div>{r.payee}{r.invoiceRef ? ' · Inv ' + r.invoiceRef : ''} · {r.paymentMethod}{r.kind === 'REVERSAL' ? ' · Reversal of #' + (seqOf.get(r.reversesId ?? '') ?? '?') : reversed.has(r.id) ? ' · Reversed' : ''}</div>
       </li>)}</ul>
     </section>}
-  </main>;
+  </Container>;
 }

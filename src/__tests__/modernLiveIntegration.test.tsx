@@ -388,6 +388,18 @@ describe('Modern AI Studio live backend integration', () => {
     expect(html).toContain('1000');
   });
 
+  it('shows the direct Finance Add entry control independently of cash billing but never in preview',()=>{
+    const owner=buildLiveState({previewReadOnly:false,ownerTools:true,authenticationMethod:'google_session',cashEnabled:false});
+    for(const filterType of ['ALL','INVESTMENT','EXPENSE','PETTY_CASH'] as const){
+      expect(renderWithProviders(<LiveFinanceView filterType={filterType}/>,owner)).toContain('+ Add entry');
+      const preview=renderWithProviders(<LiveFinanceView filterType={filterType}/>,{...owner,previewReadOnly:true});
+      expect(preview).not.toContain('+ Add entry');
+      expect(preview).toContain('This preview is read-only');
+    }
+    expect(renderWithProviders(<LiveFinanceView/>,{...owner,ownerTools:false})).not.toContain('+ Add entry');
+    expect(renderWithProviders(<LiveFinanceView/>,{...owner,sessionExpired:true})).not.toContain('+ Add entry');
+  });
+
   it('shows expired disposal only to the normal authenticated Google owner',()=>{
     const preview=buildLiveState({previewReadOnly:true,ownerTools:true,authenticationMethod:'google_session'});
     expect(renderWithProviders(<LiveIngredientsView/>,preview)).not.toContain('Expired stock disposal');
