@@ -65,6 +65,8 @@ export interface LiveWorkspaceOverview {
     cashier: boolean;
     openingCashPaise?: number;
     openingPettyCashPaise?: number;
+    drawerCapitalPaise?: number;
+    drawerCapitalEnabled?: boolean;
   };
   history: LiveShiftHistoryItem[];
 }
@@ -88,6 +90,9 @@ export interface LiveStockIngredient {
   name: string;
   unit: string;
   quantity: number;
+  recordedQuantity?: number;
+  expiredQuantity?: number;
+  unavailableQuantity?: number;
 }
 
 export interface LiveStockPayload {
@@ -107,6 +112,8 @@ export interface LiveFifoLot {
   date: string;
   remaining: number;
   value: number;
+  expiryDate?: string;
+  expiresAt?: string;
 }
 
 export interface LiveOwnerReview {
@@ -245,6 +252,8 @@ export function parseWorkspaceOverview(raw: unknown): LiveWorkspaceOverview | nu
         openingCashPaise: asFiniteNumber(activeRaw.openingCashPaise) ?? asFiniteNumber(activeShiftObj?.openingCashPaise),
         openingPettyCashPaise:
           asFiniteNumber(activeRaw.openingPettyCashPaise) ?? asFiniteNumber(activeShiftObj?.openingPettyCashPaise),
+        drawerCapitalPaise: asFiniteNumber(activeRaw.drawerCapitalPaise),
+        drawerCapitalEnabled: activeRaw.drawerCapitalEnabled === true,
       }
     : activeShiftObj && typeof activeShiftObj.id === 'string' && typeof activeShiftObj.openedAt === 'string'
       ? {

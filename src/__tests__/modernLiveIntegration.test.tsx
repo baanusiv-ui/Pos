@@ -377,6 +377,24 @@ describe('Modern AI Studio live backend integration', () => {
     expect(html).toContain('12,630');
   });
 
+  it('distinguishes recorded, usable and expired inventory without fabricating unavailable stock',()=>{
+    const old=buildLiveState();
+    expect(renderWithProviders(<LiveIngredientsView/>,old)).toContain('Expired/unavailable balances have not been verified');
+    const state=buildLiveState({stock:ready({...old.stock.data!,stock:[{id:'milk',name:'Milk',unit:'ml',quantity:1000,recordedQuantity:1950,expiredQuantity:950,unavailableQuantity:950}]})});
+    const html=renderWithProviders(<LiveIngredientsView/>,state);
+    expect(html).toContain('recorded stock excluded from use');
+    expect(html).toContain('950 expired');
+    expect(html).toContain('1950');
+    expect(html).toContain('1000');
+  });
+
+  it('shows expired disposal only to the normal authenticated Google owner',()=>{
+    const preview=buildLiveState({previewReadOnly:true,ownerTools:true,authenticationMethod:'google_session'});
+    expect(renderWithProviders(<LiveIngredientsView/>,preview)).not.toContain('Expired stock disposal');
+    const owner=buildLiveState({previewReadOnly:false,ownerTools:true,authenticationMethod:'google_session'});
+    expect(renderWithProviders(<LiveIngredientsView/>,owner)).toContain('Load expired lots');
+  });
+
   it('never substitutes demo records or zero balances on loading, error, 401 expired, or 403 forbidden', () => {
     const loadingState = buildLiveState({
       workspace: { status: 'loading', data: null, error: null },
@@ -506,7 +524,7 @@ describe('Modern AI Studio live backend integration', () => {
         refunds: 0,
         revenue: 1500,
         cost: 500,
-        active: { id: 'shift_live_1', opened: '2026-12-25T03:00:00Z', name: 'Counter Staff', own: false, cashier: true },
+        active: { id: 'shift_live_1', opened: '2026-12-25T03:00:00Z', name: 'Counter Staff', own: false, cashier: true, drawerCapitalPaise:98500,drawerCapitalEnabled:true },
         history: [
           { closed: '2026-12-24T15:00:00Z', variance: -500, petty: 20000, counted: true, reviewed: true },
         ],
@@ -519,6 +537,8 @@ describe('Modern AI Studio live backend integration', () => {
     expect(parsed?.pettyCashFloatPaise).toBe(50000);
     expect(parsed?.active?.openingCashPaise).toBe(100000);
     expect(parsed?.active?.openingPettyCashPaise).toBe(25000);
+    expect(parsed?.active?.drawerCapitalPaise).toBe(98500);
+    expect(parsed?.active?.drawerCapitalEnabled).toBe(true);
     expect(parsed?.history).toHaveLength(1);
     expect(parsed?.history[0].variance).toBe(-500);
 

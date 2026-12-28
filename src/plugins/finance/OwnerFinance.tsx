@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ENTRY_TYPES, EXPENSE_CATEGORIES, MAX_ATTACHMENT_BYTES, PAYMENT_METHODS, TYPE_LABELS, categoryNeedsChoice, filterRows, istToday,
-  isReversed, summarize, toCsv, rupees, type AuditRow, type EntryType, type FinanceRow, type Filter, type PaymentMethod,
+  isReversed, signedAmountPaise, summarize, toCsv, rupees, type AuditRow, type EntryType, type FinanceRow, type Filter, type PaymentMethod,
 } from '../../services/ownerFinanceModel';
 import { formatINR } from '../../utils/formatters';
 import './finance.css';
@@ -9,11 +9,17 @@ import {PurchaseFinancePanel} from './PurchaseFinancePanel';
 import {UnifiedCashFlowPanel} from './UnifiedCashFlowPanel';
 import type {CommercialFinance} from '../../services/unifiedCashFlow';
 import type {PurchaseFinanceRow} from '../../services/purchaseFinanceModel';
+import { useLiveBackend } from '../../lib/liveBackendContext';
 import { callCandidateFinance } from '../../lib/posApiClient';
 
 const MESSAGES: Record<string, string> = {
   DUPLICATE_INVOICE: 'This supplier invoice number is already recorded. Reverse the earlier entry first if it was wrong.',
   DUPLICATE_ENTRY: 'An identical entry already exists.',
+  INVALID_DRAWER_CAPITAL: 'Enter the cash amount, owner name, note and unique reference for this drawer.',
+  DRAWER_CAPITAL_DISABLED: 'Recording capital into the drawer is not enabled yet.',
+  DRAWER_SHIFT_NOT_OPEN: 'The selected shift is no longer open. Refresh before recording anything.',
+  DRAWER_LEDGER_MISMATCH: 'The drawer and finance ledger do not agree. Do not record another entry until reviewed.',
+  IDEMPOTENCY_CONFLICT: 'This save reference has already been used for a different entry. Check history first.',
   ALREADY_REVERSED: 'This entry was already reversed.',
   INVALID_AMOUNT: 'Enter an amount between ₹0.01 and ₹1,00,00,000.',
   INVALID_DATE: 'Choose a valid date that is not in the future.',
@@ -53,8 +59,12 @@ async function toAttachment(file: File) {
   return { name: file.name.replace(/\.[^.]+$/, '') + (mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.pdf'), mime, base64: btoa(bin) };
 }
 
-export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin }: { admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
-  const [tab, setTab] = useState<'overview' | 'add' | 'history' | 'report'>('overview');
+export function OwnerFinance({ token, logout, openRegister, readOnly=false, admin, initialEntryType }: { initialEntryType?:EntryType; admin?:(op:string,input?:unknown)=>Promise<any>; readOnly?:boolean; token: () => Promise<string | null>; logout: () => void; openRegister?: () => void }) {
+  const live=useLiveBackend();
+  const activeDrawer=live?.role==='OWNER'&&!live.previewReadOnly&&!live.workspace.error?live.workspace.data?.active:undefined;
+  const [drawerShiftId,setDrawerShiftId]=useState<string|null>(null);
+  const [drawerUncertain,setDrawerUncertain]=useState(false);
+  const [tab, setTab] = useState<'overview' | 'add' | 'history' | 'report'>(initialEntryType&&!readOnly?'add':'overview');
   const [rows, setRows] = useState<FinanceRow[] | null>(null);
   const [purchases,setPurchases]=useState<PurchaseFinanceRow[]|null>();
   const [commercial,setCommercial]=useState<CommercialFinance|null>();
@@ -62,7 +72,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   const [audit, setAudit] = useState<AuditRow[] | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<Form>(blank);
+  const [form, setForm] = useState<Form>(()=>initialEntryType?{...blank(),entryType:initialEntryType,category:categoryNeedsChoice(initialEntryType)?'RAW_MATERIALS':''}:blank());
   const [file, setFile] = useState<File | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [dupAsk, setDupAsk] = useState(false);
@@ -110,18 +120,31 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
   });
 
   async function save(confirmDuplicate = false) {
-    if (busy || inFlight.current) return;
+    if (readOnly || busy || inFlight.current) return;
     const amountPaise = parseRupees(form.amount);
     if (!Number.isFinite(amountPaise) || amountPaise < 1) { setMessage(say('INVALID_AMOUNT')); return; }
+    if(drawerShiftId&&(!activeDrawer?.drawerCapitalEnabled||activeDrawer.id!==drawerShiftId||
+      !form.invoiceRef.trim()||!form.description.trim()||form.paymentMethod!=='CASH'||
+      !['OWNER_CAPITAL','ADDITIONAL_CAPITAL'].includes(form.entryType)||confirmDuplicate)){
+      setMessage(say('INVALID_DRAWER_CAPITAL'));return;
+    }
     inFlight.current = true; setBusy(true); setMessage('');
     try {
       const attachment = file ? await toAttachment(file) : undefined;
-      await api('create', { ...form, amountPaise, idempotencyKey: key, confirmDuplicate, ...(attachment ? { attachment } : {}) });
+      const saved=await api(drawerShiftId?'createDrawerCapital':'create', { ...form, amountPaise, idempotencyKey: key, confirmDuplicate, ...(attachment ? { attachment } : {}), ...(drawerShiftId?{drawerShiftId}:{}) });
+      if(drawerShiftId){
+        const verified=(await api('list')).rows as FinanceRow[];
+        if(!Array.isArray(verified)||!verified.some(r=>r.kind==='ENTRY'&&r.id===saved?.id&&r.drawerShiftId===drawerShiftId&&r.amountPaise===amountPaise&&!isReversed(verified).has(r.id)))throw Error('Unverified drawer save');
+        setDrawerShiftId(null);setDrawerUncertain(false);void live?.refresh();
+      }
       setForm(f => ({ ...blank(), entryType: f.entryType, category: f.category, paymentMethod: f.paymentMethod, occurredOn: f.occurredOn }));
       setFile(null); setKey(crypto.randomUUID()); setDupAsk(false); setAudit(null);
       await reload(); setTab('history'); setMessage('Saved. Entry added to the ledger.');
     } catch (e: any) {
-      if (e.code === 'DUPLICATE_ENTRY') setDupAsk(true); else { setDupAsk(false); setMessage(say(e.code)); }
+      if(drawerShiftId){
+        setDrawerUncertain(!['INVALID_DRAWER_CAPITAL','DRAWER_CAPITAL_DISABLED','DRAWER_SHIFT_NOT_OPEN','DUPLICATE_ENTRY','DUPLICATE_INVOICE'].includes(e.code));setDupAsk(false);
+        setMessage((e.code?say(e.code):'Save result not verified.')+' Check history. Retry only this same entry and reference; do not add another.');
+      }else if (e.code === 'DUPLICATE_ENTRY') setDupAsk(true); else { setDupAsk(false); setMessage(say(e.code)); }
     } finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -132,10 +155,10 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
     try {
       await api('reverse', { entryId: reversing.id, idempotencyKey: crypto.randomUUID(), reason: reason.trim() });
       setReversing(null); setReason(''); setAudit(null); await reload();
-      if (reversing.correct) {
+      if (reversing.correct && !target.drawerShiftId) {
         setForm({ entryType: target.entryType, category: target.category, amount: rupees(target.amountPaise), occurredOn: target.occurredOn, paymentMethod: target.paymentMethod, payee: target.payee, supplierPhone: target.supplierPhone, supplierGstin: target.supplierGstin, invoiceRef: target.invoiceRef, description: target.description });
         setKey(crypto.randomUUID()); setFile(null); setTab('add'); setMessage('Original reversed. Enter the corrected entry and re-attach the bill if needed.');
-      } else setMessage('Entry reversed. The original stays visible in history.');
+      } else {if(target.drawerShiftId)void live?.refresh();setMessage('Entry reversed. The original stays visible in history.');}
     } catch (e: any) { setMessage(say(e.code)); } finally { setBusy(false); }
   }
 
@@ -193,19 +216,26 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
 
     {rows !== null && !readOnly && tab === 'add' && <form onSubmit={e => { e.preventDefault(); void save(false); }}>
       <p>Inventory purchases flow into finance automatically. Do not record them again here.</p>
-      <label>Entry type<select value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>{ENTRY_TYPES.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}</select></label>
+      <label>Entry type<select disabled={!!drawerShiftId||busy} value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>{ENTRY_TYPES.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}</select></label>
       {needsCategory && <label>Category<select value={form.category} onChange={e => set('category', e.target.value)}>{EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{label(c)}</option>)}</select></label>}
-      <label>Amount (₹)<input required inputMode="decimal" placeholder="0.00" value={form.amount} onChange={e => set('amount', e.target.value)} /></label>
-      <label>Date<input required type="date" min="2020-01-01" max={istToday()} value={form.occurredOn} onChange={e => set('occurredOn', e.target.value)} /></label>
-      <label>Paid {isIn ? 'into' : 'by'}<select value={form.paymentMethod} onChange={e => set('paymentMethod', e.target.value as PaymentMethod)} disabled={form.entryType === 'PETTY_CASH'}>{PAYMENT_METHODS.map(m => <option key={m} value={m}>{m === 'UPI' ? 'UPI' : label(m)}</option>)}</select></label>
-      <label>{isIn ? 'Investor name' : 'Supplier / payee'}<input required maxLength={120} value={form.payee} onChange={e => set('payee', e.target.value)} /></label>
+      <label>Amount (₹)<input required disabled={busy||drawerUncertain} inputMode="decimal" placeholder="0.00" value={form.amount} onChange={e => set('amount', e.target.value)} /></label>
+      <label>Date<input required disabled={busy||drawerUncertain} type="date" min="2020-01-01" max={istToday()} value={form.occurredOn} onChange={e => set('occurredOn', e.target.value)} /></label>
+      <label>Paid {isIn ? 'into' : 'by'}<select value={form.paymentMethod} onChange={e => set('paymentMethod', e.target.value as PaymentMethod)} disabled={form.entryType === 'PETTY_CASH'||!!drawerShiftId||busy}>{PAYMENT_METHODS.map(m => <option key={m} value={m}>{m === 'UPI' ? 'UPI' : label(m)}</option>)}</select></label>
+      <label>{isIn ? 'Investor name' : 'Supplier / payee'}<input required disabled={busy||drawerUncertain} maxLength={120} value={form.payee} onChange={e => set('payee', e.target.value)} /></label>
       {!isIn && <>
         <label>Description<input required maxLength={300} value={form.description} onChange={e => set('description', e.target.value)} /></label>
         <label>Supplier phone (optional)<input type="tel" maxLength={15} value={form.supplierPhone} onChange={e => set('supplierPhone', e.target.value)} /></label>
         <label>Invoice / bill number (optional)<input maxLength={64} value={form.invoiceRef} onChange={e => set('invoiceRef', e.target.value)} /></label>
       </>}
-      {isIn && <label>Note (optional)<input maxLength={300} value={form.description} onChange={e => set('description', e.target.value)} /></label>}
-      <label>Bill or receipt (optional photo or PDF, under 1.5 MB)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+      {isIn && form.paymentMethod==='CASH' && (activeDrawer?.drawerCapitalEnabled||drawerShiftId) && <div className="notice">
+        <label><input type="checkbox" checked={!!drawerShiftId} disabled={busy||drawerUncertain||(!drawerShiftId&&!activeDrawer?.drawerCapitalEnabled)}
+          onChange={e=>setDrawerShiftId(e.target.checked?activeDrawer?.id??null:null)}/> Cash added to the open till drawer</label>
+        {drawerShiftId&&<><p>Records one capital entry and links it to the drawer without changing opening cash.</p>
+          <label>Unique cash reference<input required disabled={busy||drawerUncertain} maxLength={64} value={form.invoiceRef} onChange={e=>set('invoiceRef',e.target.value)} /></label>
+          {drawerUncertain&&<p role="alert">Save needs verification. Keep this reference and amount unchanged.</p>}</>}
+      </div>}
+      {isIn && <label>Note {drawerShiftId?'(required)':'(optional)'}<input required={!!drawerShiftId} disabled={busy||drawerUncertain} maxLength={300} value={form.description} onChange={e => set('description', e.target.value)} /></label>}
+      <label>Bill or receipt (optional photo or PDF, under 1.5 MB)<input type="file" disabled={busy||drawerUncertain} accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
       {dupAsk && <div role="alert" className="fin-warn"><p>{say('DUPLICATE_ENTRY')} Record it again only if this is a genuine second purchase.</p>
         <button type="button" disabled={busy} onClick={() => void save(true)}>Record anyway</button><button type="button" onClick={() => setDupAsk(false)}>Cancel</button></div>}
       <button disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
@@ -226,16 +256,16 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
       <ul className="fin-tx">{shown.map(r => {
         const isRev = r.kind === 'REVERSAL', gone = isRev || reversed.has(r.id);
         return <li key={r.id} className={gone ? 'gone' : ''}>
-          <div className="fin-tx-top"><span>#{r.seq} · {r.occurredOn}</span><strong>{r.direction === 'IN' ? '+' : '−'}{formatINR(r.amountPaise)}</strong></div>
+          <div className="fin-tx-top"><span>#{r.seq} · {r.occurredOn}</span><strong>{signedAmountPaise(r)>=0?'+':'−'}{formatINR(Math.abs(signedAmountPaise(r)))}</strong></div>
           <div>{TYPE_LABELS[r.entryType]}{categoryNeedsChoice(r.entryType) ? ' · ' + label(r.category) : ''} · {r.paymentMethod}</div>
           <div>{r.payee}{r.invoiceRef ? ' · Inv ' + r.invoiceRef : ''}</div>
-          {r.description && <div className="muted">{r.description}</div>}
+          {r.drawerShiftId&&<div className="badge">Linked to shift drawer</div>}{r.description && <div className="muted">{r.description}</div>}
           {isRev && <div className="badge">Reversal of #{seqOf.get(r.reversesId ?? '') ?? '?'} — {r.reason}</div>}
           {!isRev && reversed.has(r.id) && <div className="badge">Reversed</div>}
           <div className="fin-row-actions">
             {!readOnly && r.attachmentName && <button type="button" onClick={() => void openBill(r)}>View bill</button>}
-            {!readOnly && !gone && <><button type="button" onClick={() => { setReversing({ id: r.id, correct: false }); setReason(''); }}>Reverse</button>
-              <button type="button" onClick={() => { setReversing({ id: r.id, correct: true }); setReason(''); }}>Correct</button></>}
+            {!readOnly && !gone && (!r.drawerShiftId||activeDrawer?.id===r.drawerShiftId) && <><button type="button" onClick={() => { setReversing({ id: r.id, correct: false }); setReason(''); }}>Reverse</button>
+              {!r.drawerShiftId&&<button type="button" onClick={() => { setReversing({ id: r.id, correct: true }); setReason(''); }}>Correct</button>}</>}
           </div>
           {reversing?.id === r.id && <div className="fin-reverse"><label>Reason for {reversing.correct ? 'correction' : 'reversal'}<input autoFocus minLength={5} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
             <button type="button" disabled={busy} onClick={() => void reverse()}>Confirm</button><button type="button" onClick={() => setReversing(null)}>Cancel</button></div>}
@@ -269,7 +299,7 @@ export function OwnerFinance({ token, logout, openRegister, readOnly=false, admi
       {periodSummary.byType.length ? <ul className="fin-list">{periodSummary.byType.map(c => <li key={c.entryType}><span>{TYPE_LABELS[c.entryType]} <small>({c.count})</small></span><strong>{formatINR(c.totalPaise)}</strong></li>)}</ul> : <p>No transactions in this period.</p>}
       <h2>Transactions ({periodRows.length})</h2>
       <ul className="fin-tx">{[...periodRows].sort((a, b) => a.seq - b.seq).map(r => <li key={r.id} className={r.kind === 'REVERSAL' || reversed.has(r.id) ? 'gone' : ''}>
-        <div className="fin-tx-top"><span>#{r.seq} · {r.occurredOn} · {TYPE_LABELS[r.entryType]}</span><strong>{r.direction === 'IN' ? '+' : '−'}{formatINR(r.amountPaise)}</strong></div>
+        <div className="fin-tx-top"><span>#{r.seq} · {r.occurredOn} · {TYPE_LABELS[r.entryType]}</span><strong>{signedAmountPaise(r)>=0?'+':'−'}{formatINR(Math.abs(signedAmountPaise(r)))}</strong></div>
         <div>{r.payee}{r.invoiceRef ? ' · Inv ' + r.invoiceRef : ''} · {r.paymentMethod}{r.kind === 'REVERSAL' ? ' · Reversal of #' + (seqOf.get(r.reversesId ?? '') ?? '?') : reversed.has(r.id) ? ' · Reversed' : ''}</div>
       </li>)}</ul>
     </section>}

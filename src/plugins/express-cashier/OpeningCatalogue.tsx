@@ -18,6 +18,25 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
  const [busy,lock]=useState(false);
  const [message,report]=useState('');
  const [source,file]=useState('');
+ const creating=useRef(false);
+ const [newProduct,setNewProduct]=useState(false);
+ async function createProduct(form:HTMLFormElement){
+  if(readOnly||!admin||busy||creating.current)return;
+  const v=new FormData(form);
+  const name=String(v.get('name')??'').trim(), pricePaise=Math.round(Number(v.get('price'))*100);
+  if(!name||!Number.isSafeInteger(pricePaise)||pricePaise<1)return;
+  const id='prod_'+crypto.randomUUID().replaceAll('-','');
+  const items=[{id,name,tamilName:String(v.get('tamilName')??'').trim(),category:String(v.get('category')??'').trim(),pricePaise,department:String(v.get('department')),taxRatePercent:0,taxInclusive:false,allergens:String(v.get('allergens')??'').split(',').map(x=>x.trim()).filter(Boolean),isVeg:v.get('veg')==='yes',packagingCostPaise:0}];
+  creating.current=true;lock(true);report('');
+  try{
+   const review=await command('reviewDisabledProducts',{items});
+   if(review.status!=='review'||!review.token||!review.requestId){report('Product registration unavailable or not approved on server.');return;}
+   const result=await command('saveDisabledProducts',{items,token:review.token,requestId:review.requestId});
+   if(!['saved','already_saved'].includes(result.status)||result.count!==1)throw Error('Unconfirmed');
+   setNewProduct(false);await load();report('Product saved as billing-disabled. Approve its recipe and billing eligibility separately.');
+  }catch{report('Product save not confirmed. Search the catalogue before retrying.');}
+  finally{creating.current=false;lock(false);}
+ }
  const generation=useRef(0);
  const current=useRef(command);
  current.current=command;
@@ -69,6 +88,20 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
    <details><summary>Advanced catalogue recovery</summary><p>Import the approved HOT_BEVERAGES file only if the prepared catalogue is unavailable. Prices start disabled. No stock or balances are posted.</p>
    <input aria-label="Opening JSON" type="file" accept=".json" disabled={busy||readOnly} onChange={async e=>{const f=e.target.files?.[0];file('');if(f&&f.size<50000)file(await f.text());}}/>
    <button disabled={!source||busy||readOnly} onClick={()=>save({source})}>Import 10 recipes</button></details>
+  </section>}
+  {admin&&!readOnly&&tab==='Products'&&<section>
+   <button type="button" disabled={busy} onClick={()=>setNewProduct(v=>!v)}>{newProduct?'Cancel':'New product'}</button>
+   {newProduct&&<form onSubmit={e=>{e.preventDefault();void createProduct(e.currentTarget)}}>
+    <label>Product name<input name="name" required maxLength={120}/></label>
+    <label>Tamil name (optional)<input name="tamilName" maxLength={120}/></label>
+    <label>Category<input name="category" required maxLength={100}/></label>
+    <label>Department<select name="department"><option value="BEVERAGE">Beverage</option><option value="KITCHEN">Kitchen</option><option value="BAKERY">Bakery</option></select></label>
+    <label>Selling price (₹)<input name="price" type="number" min="0.01" max="1000000" step="0.01" required/></label>
+    <label>Vegetarian<select name="veg" required defaultValue=""><option value="" disabled>Select</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+    <label>Allergens (comma separated, if any)<input name="allergens"/></label>
+    <p>New products are saved disabled for billing until approved.</p>
+    <button disabled={busy}>{busy?'Saving…':'Save product'}</button>
+   </form>}
   </section>}
   {book&&tab==='Products'&&<><p>Regular 90 ml · Leave price blank to disable. FIFO requires an independently approved BOM and stock.</p>
   {products.map(r=><form className="xc-book-row" key={r.id+book.version} onSubmit={e=>{

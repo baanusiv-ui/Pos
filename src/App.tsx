@@ -1,3 +1,4 @@
+import { OwnerAdmin } from './plugins/express-cashier/OwnerAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -157,6 +158,16 @@ const sharedRehearsal=import.meta.env.VITE_POS_SHARED_REHEARSAL==='true';
 const navigationAllowed=sharedRehearsal?rehearsalNavigable:isNavigableModule;
 const quickForRole=sharedRehearsal?rehearsalQuickModules:getQuickModules;
 
+function LiveOwnerActions({tab,children}:{tab:string;children:React.ReactNode}) {
+  const live=useLiveBackend();
+  const [editor,setEditor]=React.useState<string|null>(null);
+  React.useEffect(()=>{setEditor(null)},[tab]);
+  const allowed=live?.role==='OWNER' && live.ownerTools && !live.previewReadOnly;
+  return <>{allowed && <div className="mb-4 flex flex-wrap gap-2">
+    <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':tab==='Purchases'?'New purchase':['Finance','Daily expense','Petty cash','Capital investment'].includes(tab)?'New entry':tab==='Suppliers'?'Add supplier':'Add / Edit'}</button>
+  </div>}{allowed && editor ? <OwnerAdmin googleOwner={live.authenticationMethod==='google_session'} token={live.token} logout={live.logout} module={editor} navigate={next=>{if(next==='Dashboard'){setEditor(null);void live.refresh()}else setEditor(next)}} previewReadOnly={live.previewReadOnly} capabilities={live.capabilities}/> : children}</>;
+}
+
 function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactNode {
   if (role && !canAccessModule(role, activeModule)) {
     return (
@@ -179,33 +190,33 @@ function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactN
     case 'shift_cash':
       return <LiveShiftView />;
     case 'menu_engineering':
-      return <LiveMenuView />;
+      return <LiveOwnerActions tab="Catalogue"><LiveMenuView /></LiveOwnerActions>;
     case 'inventory':
-      return <LiveIngredientsView />;
+      return <LiveOwnerActions tab="Inventory"><LiveIngredientsView /></LiveOwnerActions>;
     case 'recipes_production':
-      return <LiveRecipesBomView />;
+      return <LiveOwnerActions tab="Recipe drafts"><LiveRecipesBomView /></LiveOwnerActions>;
     case 'production':
       return <LiveProductionView />;
     case 'procurement':
-      return <LivePurchasesView />;
+      return <LiveOwnerActions tab="Purchases"><LivePurchasesView /></LiveOwnerActions>;
     case 'suppliers':
-      return <LiveSuppliersView />;
+      return <LiveOwnerActions tab="Suppliers"><LiveSuppliersView /></LiveOwnerActions>;
     case 'daily_expenses':
-      return <LiveFinanceView title="Daily Expenses" filterType="EXPENSE" />;
+      return <LiveOwnerActions tab="Daily expense"><LiveFinanceView title="Daily Expenses" filterType="EXPENSE" /></LiveOwnerActions>;
     case 'petty_cash':
-      return <LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" />;
+      return <LiveOwnerActions tab="Petty cash"><LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" /></LiveOwnerActions>;
     case 'investment_assets':
-      return <LiveFinanceView title="Capital Investments" filterType="INVESTMENT" />;
+      return <LiveOwnerActions tab="Capital investment"><LiveFinanceView title="Capital Investments" filterType="INVESTMENT" /></LiveOwnerActions>;
     case 'finance_accounting':
     case 'bank_reconciliation':
-      return <LiveFinanceView />;
+      return <LiveOwnerActions tab="Finance"><LiveFinanceView /></LiveOwnerActions>;
     case 'reports':
       return <LiveReportsView />;
     case 'employees_attendance':
-      return <LiveStaffView />;
+      return <LiveOwnerActions tab="Staff"><LiveStaffView /></LiveOwnerActions>;
     case 'integration_control':
     case 'system_admin':
-      return <LiveAdminIntegrationsView />;
+      return <LiveOwnerActions tab="Settings"><LiveAdminIntegrationsView /></LiveOwnerActions>;
     default:
       return (
         <div role="status" className="p-6 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] text-sm text-[#6B5D57] dark:text-[#B6A9A2]">
@@ -770,10 +781,11 @@ export default function App() {
         </main>
       </div>
 
-      {/* Fixed Mobile Bottom Navigation Bar (44px+ touch targets) */}
+      {/* Fixed Mobile Bottom Navigation Bar (hidden in cashier mode so payment controls are never obstructed) */}
+      {activeModule !== 'pos_billing' && (
       <nav
         aria-label="Mobile quick navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white dark:bg-[#1D1716] border-t border-[#E6DDD0] dark:border-[#2E2422] grid items-center px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white dark:bg-[#1D1716] border-t border-[#E6DDD0] dark:border-[#2E2422] grid items-center px-1"
         style={{ gridTemplateColumns: `repeat(${quickModules.length + 1}, minmax(0, 1fr))` }}
       >
         {quickModules.map((id) => {
@@ -805,8 +817,9 @@ export default function App() {
           <span>More</span>
         </button>
       </nav>
+      )}
 
-      {!sharedRehearsal&&<OfflineOutboxBanner />}
+      {!sharedRehearsal && activeModule !== 'pos_billing' && <OfflineOutboxBanner />}
     </div>
   );
 }

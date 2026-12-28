@@ -74,7 +74,7 @@ const bundle=await build({
  define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'},
  plugins:[{name:'isolated-auth',setup(b){
   const replacements={
-   'browser.mjs':'export const createCandidateBrowserClient=(_,storage,google)=>{if(storage!==sessionStorage||google!==true)throw Error();return window.fixture}',
+   'browser.mjs':`export const createCandidateBrowserClient=(_,storage,google)=>{if(storage!==(location.origin==='https://pos.96degree.co.in'?localStorage:sessionStorage)||google!==true)throw Error();return window.fixture}`,
    'pwa-register':'export const registerPwa=()=>{}',
   };
   b.onResolve({filter:/\/(browser\.mjs|pwa-register)$/},a=>({path:a.path.split('/').pop(),namespace:'fixture'}));

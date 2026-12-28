@@ -62,6 +62,7 @@ export interface FinanceRow {
   supplierGstin: string;
   invoiceRef: string;
   description: string;
+  drawerShiftId?: string | null;
   reversesId: string | null;
   reason: string;
   attachmentName: string;
@@ -147,6 +148,8 @@ export function parseEntryInput(raw: any, today: string = istToday()): EntryInpu
   };
 }
 
+export const signedAmountPaise=(row: FinanceRow) =>
+  row.amountPaise*(row.direction==='IN'?1:-1)*(row.kind==='REVERSAL'?-1:1);
 export const isReversed = (rows: FinanceRow[]) => new Set(rows.filter(r => r.kind === 'REVERSAL' && r.reversesId).map(r => r.reversesId as string));
 /** Entries that still count: ENTRY rows that have not been reversed. */
 export function effectiveRows(rows: FinanceRow[]): FinanceRow[] {
