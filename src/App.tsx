@@ -165,7 +165,7 @@ function LiveOwnerActions({tab,children}:{tab:string;children:React.ReactNode}) 
   const allowed=live?.role==='OWNER' && live.ownerTools && !live.previewReadOnly;
   return <>{allowed && <div className="mb-4 flex flex-wrap gap-2">
     <button type="button" className="px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold" onClick={()=>{if(editor){setEditor(null);void live.refresh()}else setEditor(tab)}}>{editor?'Return to records':tab==='Purchases'?'New purchase':['Finance','Daily expense','Petty cash','Capital investment'].includes(tab)?'New entry':tab==='Suppliers'?'Add supplier':'Add / Edit'}</button>
-  </div>}{allowed && editor ? <OwnerAdmin token={live.token} logout={live.logout} module={editor} navigate={next=>{if(next==='Dashboard'){setEditor(null);void live.refresh()}else setEditor(next)}} previewReadOnly={live.previewReadOnly} capabilities={live.capabilities}/> : children}</>;
+  </div>}{allowed && editor ? <OwnerAdmin googleOwner={live.authenticationMethod==='google_session'} token={live.token} logout={live.logout} module={editor} navigate={next=>{if(next==='Dashboard'){setEditor(null);void live.refresh()}else setEditor(next)}} previewReadOnly={live.previewReadOnly} capabilities={live.capabilities}/> : children}</>;
 }
 
 function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactNode {
@@ -781,10 +781,11 @@ export default function App() {
         </main>
       </div>
 
-      {/* Fixed Mobile Bottom Navigation Bar (44px+ touch targets) */}
+      {/* Fixed Mobile Bottom Navigation Bar (hidden in cashier mode so payment controls are never obstructed) */}
+      {activeModule !== 'pos_billing' && (
       <nav
         aria-label="Mobile quick navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-white dark:bg-[#1D1716] border-t border-[#E6DDD0] dark:border-[#2E2422] grid items-center px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white dark:bg-[#1D1716] border-t border-[#E6DDD0] dark:border-[#2E2422] grid items-center px-1"
         style={{ gridTemplateColumns: `repeat(${quickModules.length + 1}, minmax(0, 1fr))` }}
       >
         {quickModules.map((id) => {
@@ -816,8 +817,9 @@ export default function App() {
           <span>More</span>
         </button>
       </nav>
+      )}
 
-      {!sharedRehearsal&&<OfflineOutboxBanner />}
+      {!sharedRehearsal && activeModule !== 'pos_billing' && <OfflineOutboxBanner />}
     </div>
   );
 }

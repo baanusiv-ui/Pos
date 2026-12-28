@@ -60,12 +60,13 @@ export const LiveCashierView: React.FC = () => {
   const [lines, setLines] = useState<LiveCartLine[]>([]);
   const [heldBills, setHeldBills] = useState<ServerHeldBill[]>([]);
   const [showHeld, setShowHeld] = useState(false);
-  const [showKeypad, setShowKeypad] = useState(true);
+  const [showKeypad, setShowKeypad] = useState(false);
   const [numpad, setNumpad] = useState<NumpadState>(() => createNumpadState());
   const [feedback, setFeedback] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const lastEnterTsRef = useRef<number>(0);
 
   const canMutate = live?.canMutate === true;
   const readOnly = !canMutate;
@@ -323,6 +324,11 @@ export const LiveCashierView: React.FC = () => {
 
   const handleKeyAction = useCallback(
     (key: string, code?: string) => {
+      if (key === 'Enter') {
+        const now = Date.now();
+        if (now - lastEnterTsRef.current < 180) return;
+        lastEnterTsRef.current = now;
+      }
       if (key === 'Backspace') {
         setNumpad(prev => ({ ...prev, buffer: prev.buffer.slice(0, -1) }));
         return;
@@ -377,6 +383,10 @@ export const LiveCashierView: React.FC = () => {
         ['Enter', 'Escape', 'Backspace'].includes(e.key) ||
         e.code.startsWith('Numpad');
       if (!handled) return;
+      if (e.key === 'Enter' && e.repeat) {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
       handleKeyAction(e.key, e.code);
     };
@@ -560,7 +570,7 @@ export const LiveCashierView: React.FC = () => {
         </div>
 
         {/* Right: Sticky 4:3 Landscape Checkout Panel with Permanently Visible Payment Footer */}
-        <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.25rem)] rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-2.5">
+        <div className="relative lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.25rem)] rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2 border-b border-[#E6DDD0] dark:border-[#2E2422] pb-2">
             <div className="flex items-center gap-1.5">
               <ShoppingBag className="w-4 h-4 text-[#6B1D2F] dark:text-[#EAB344]" />
@@ -705,16 +715,31 @@ export const LiveCashierView: React.FC = () => {
             </div>
           </MotionConfig>
 
-          {/* Compact On-Screen Numeric Keypad */}
+          {/* Compact Popup Numeric Keypad (never expands inline or covers payment footer) */}
           {showKeypad && (
-            <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] p-2 space-y-1.5">
+            <div
+              role="dialog"
+              aria-label="Numeric keypad popup"
+              data-testid="cashier-keypad-popup"
+              className="fixed sm:absolute right-3 sm:right-2 bottom-[148px] sm:bottom-[142px] z-30 w-[236px] rounded-xl border border-[#6B1D2F]/30 dark:border-[#EAB344]/40 bg-[#FAF6F0] dark:bg-[#261E1D] p-2.5 shadow-xl space-y-1.5"
+            >
               <div className="flex items-center justify-between text-[11px] px-1">
                 <span className="font-semibold text-[#6B5D57] dark:text-[#B6A9A2]">
                   {numpad.mode === 'QTY' ? 'Enter Qty' : 'Slot #'}
                 </span>
-                <span className="font-mono-tabular font-bold text-[#6B1D2F] dark:text-[#EAB344]">
-                  {numpad.buffer || '—'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-tabular font-bold text-[#6B1D2F] dark:text-[#EAB344]">
+                    {numpad.buffer || '—'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowKeypad(false)}
+                    aria-label="Close numeric keypad"
+                    className="w-5 h-5 rounded border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] text-[10px] font-bold leading-none hover:border-[#6B1D2F]"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {['7', '8', '9', '+', '4', '5', '6', '-', '1', '2', '3', '*', '0', 'Backspace', 'Escape', 'Enter'].map(k => (
@@ -780,10 +805,18 @@ export const LiveCashierView: React.FC = () => {
                 type="button"
                 onClick={() => void handleHoldCart()}
                 disabled={readOnly || !isShiftOpen || lines.length === 0 || busy}
-                className="min-h-[42px] px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
+                className="min-h-[42px] px-2.5 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <PauseCircle className="w-4 h-4" />
                 Hold
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHeld(v => !v)}
+                className="min-h-[42px] px-2.5 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold inline-flex items-center gap-1 hover:border-[#6B1D2F]"
+              >
+                <PlayCircle className="w-4 h-4" />
+                Retrieve
               </button>
               <button
                 type="button"

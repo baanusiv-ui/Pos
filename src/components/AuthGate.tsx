@@ -174,7 +174,7 @@ export const AuthGate: React.FC = () => {
             className="w-9 h-9 shrink-0 rounded-lg object-cover border border-[#D99B26]/40"
           />
           <span className="font-display text-lg font-bold text-[#6B1D2F] dark:text-[#EAB344]">
-            Paanagam Business OS
+            Paanagam POS
           </span>
         </div>
         <div className="flex items-center gap-3 shrink-0">

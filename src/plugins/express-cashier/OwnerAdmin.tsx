@@ -4,6 +4,7 @@ import {RecipeDraftReview} from './RecipeDraftReview';
 import React,{useState,useCallback,useEffect} from 'react';
 import {OpeningCatalogue} from './OpeningCatalogue';
 import {InventoryImport} from './InventoryImport';
+import {OwnerInventoryRegistration} from './OwnerInventoryRegistration';
 import {OwnerFinance} from '../finance/OwnerFinance';
 import {MenuDisplaySettings} from './MenuDisplaySettings';
 import {OutletStaff} from './OutletStaff';
@@ -11,7 +12,7 @@ import type {Stock} from './Receiving';
 import type {Product} from '../../types/domain';
 import type {MenuDisplay} from '../../services/menuDisplay';
 
-import {callCandidateOwnerAdmin, type ServerCapabilities} from '../../lib/posApiClient';
+import {callCandidateOwnerAdmin, callCandidateCashier, type ApiEnvelope, type ServerCapabilities} from '../../lib/posApiClient';
 
 type Token=()=>Promise<string|null>;
 export async function adminRequest<T = any>(token:Token,op:string,input?:unknown):Promise<T>{
@@ -35,7 +36,18 @@ export async function adminRequest<T = any>(token:Token,op:string,input?:unknown
  return v.result as T;
 }
 
-export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,capabilities}:{token:Token;logout:()=>void;module?:string;navigate?:(tab:string)=>void;previewReadOnly?:boolean;capabilities?:ServerCapabilities}){
+// Google-only purchase posting is already authorized by the scoped cashier
+// inventoryImport command, independently of billing activation. Do not send it
+// through the AAL2-only general inventory administration path or retry writes.
+export async function googlePurchaseRequest<T = any>(token:Token,input?:unknown):Promise<T>{
+ const t=await token();
+ if(!t)throw Error('Session expired');
+ const res=await callCandidateCashier(t,{op:'inventoryImport',input});
+ const body=await res.json().catch(()=>({ok:false})) as ApiEnvelope<T>;
+ if(!res.ok||!body.ok)throw Error(body.code??'Purchase action unavailable');
+ return body.result as T;
+}
+export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,capabilities,googleOwner=false}:{googleOwner?:boolean;token:Token;logout:()=>void;module?:string;navigate?:(tab:string)=>void;previewReadOnly?:boolean;capabilities?:ServerCapabilities}){
  const [current,setCurrent]=useState('Catalogue');
  const tab=module??current,select=navigate??setCurrent;
  const [menu,setMenu]=useState<{products:Product[];display:MenuDisplay}>();
@@ -70,7 +82,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
    {tab==='Recipe drafts'&&<><ManualBomDraft command={command} readOnly={previewReadOnly}/><RecipeCostReview command={command}/><RecipeDraftReview load={loadDrafts} readOnly={previewReadOnly}/><BomVersionReview readOnly={previewReadOnly} command={command}/><PremixFifoReview command={command}/></>}
    {(tab==='Inventory'||tab==='Purchases')&&(previewReadOnly
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
-    :<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>command('inventoryImport',v)} refresh={()=>tell('')}/>)}
+    :tab==='Inventory'&&googleOwner?<OwnerInventoryRegistration command={command} onSaved={()=>tell('Refresh inventory to view the new ingredient.')}/>:<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>tab==='Purchases'&&googleOwner?googlePurchaseRequest(token,v):command('inventoryImport',v)} refresh={()=>tell('')}/>)}
    {tab==='Staff'&&<OutletStaff admin readOnly={previewReadOnly} command={command}/>}
    {tab==='Suppliers'&&stock&&<><form onSubmit={async e=>{
     e.preventDefault();if(busy||previewReadOnly)return;
