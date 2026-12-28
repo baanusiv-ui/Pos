@@ -463,6 +463,7 @@ export const LiveShiftView: React.FC = () => {
                       ? `Outlet float: ${formatINR(ws.pettyCashFloatPaise)}`
                       : 'Not returned by session'}
                 </p>
+                {live.role==='OWNER'&&ws.active?.drawerCapitalPaise!==undefined&&<p className="text-[11px] mt-1">Linked owner capital: {formatINR(ws.active.drawerCapitalPaise)}</p>}
               </div>
               <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-4">
                 <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2]">Bills / Refunds</p>

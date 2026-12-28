@@ -28,3 +28,5 @@ The standalone login uses the normal local sign-out and fresh challenge on
 failed Google cookie exchange. This does not reset a verified daily session.
 The isolated browser fixture explicitly tests the production daily storage
 choice separately from the session-only preview host.
+
+Drawer reconciliation remains separately gated. The owner finance form can link a cash capital contribution to the precise active shift only when the backend explicitly advertises support. It requires a unique reference and note, verifies the committed ledger entry, and never silently retries as an ordinary capital entry. Signed reversals cancel the open-drawer amount without changing the historical opening balance. The current production service does not yet support this contract; no live capital was posted.

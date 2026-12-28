@@ -65,6 +65,8 @@ export interface LiveWorkspaceOverview {
     cashier: boolean;
     openingCashPaise?: number;
     openingPettyCashPaise?: number;
+    drawerCapitalPaise?: number;
+    drawerCapitalEnabled?: boolean;
   };
   history: LiveShiftHistoryItem[];
 }
@@ -245,6 +247,8 @@ export function parseWorkspaceOverview(raw: unknown): LiveWorkspaceOverview | nu
         openingCashPaise: asFiniteNumber(activeRaw.openingCashPaise) ?? asFiniteNumber(activeShiftObj?.openingCashPaise),
         openingPettyCashPaise:
           asFiniteNumber(activeRaw.openingPettyCashPaise) ?? asFiniteNumber(activeShiftObj?.openingPettyCashPaise),
+        drawerCapitalPaise: asFiniteNumber(activeRaw.drawerCapitalPaise),
+        drawerCapitalEnabled: activeRaw.drawerCapitalEnabled === true,
       }
     : activeShiftObj && typeof activeShiftObj.id === 'string' && typeof activeShiftObj.openedAt === 'string'
       ? {

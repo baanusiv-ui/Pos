@@ -583,6 +583,7 @@ export interface Shift {
   status: 'OPEN' | 'CLOSED' | 'REOPENED';
   openingCashPaise: number;
   openingPettyCashPaise: number;
+  drawerCapitalPaise?: number;
   countedSalesCashPaise?: number;
   countedPettyCashPaise?: number;
   denominations?: DenominationCount;

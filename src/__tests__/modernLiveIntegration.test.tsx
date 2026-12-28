@@ -506,7 +506,7 @@ describe('Modern AI Studio live backend integration', () => {
         refunds: 0,
         revenue: 1500,
         cost: 500,
-        active: { id: 'shift_live_1', opened: '2026-12-25T03:00:00Z', name: 'Counter Staff', own: false, cashier: true },
+        active: { id: 'shift_live_1', opened: '2026-12-25T03:00:00Z', name: 'Counter Staff', own: false, cashier: true, drawerCapitalPaise:98500,drawerCapitalEnabled:true },
         history: [
           { closed: '2026-12-24T15:00:00Z', variance: -500, petty: 20000, counted: true, reviewed: true },
         ],
@@ -519,6 +519,8 @@ describe('Modern AI Studio live backend integration', () => {
     expect(parsed?.pettyCashFloatPaise).toBe(50000);
     expect(parsed?.active?.openingCashPaise).toBe(100000);
     expect(parsed?.active?.openingPettyCashPaise).toBe(25000);
+    expect(parsed?.active?.drawerCapitalPaise).toBe(98500);
+    expect(parsed?.active?.drawerCapitalEnabled).toBe(true);
     expect(parsed?.history).toHaveLength(1);
     expect(parsed?.history[0].variance).toBe(-500);
 
