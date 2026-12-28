@@ -388,6 +388,13 @@ describe('Modern AI Studio live backend integration', () => {
     expect(html).toContain('1000');
   });
 
+  it('shows expired disposal only to the normal authenticated Google owner',()=>{
+    const preview=buildLiveState({previewReadOnly:true,ownerTools:true,authenticationMethod:'google_session'});
+    expect(renderWithProviders(<LiveIngredientsView/>,preview)).not.toContain('Expired stock disposal');
+    const owner=buildLiveState({previewReadOnly:false,ownerTools:true,authenticationMethod:'google_session'});
+    expect(renderWithProviders(<LiveIngredientsView/>,owner)).toContain('Load expired lots');
+  });
+
   it('never substitutes demo records or zero balances on loading, error, 401 expired, or 403 forbidden', () => {
     const loadingState = buildLiveState({
       workspace: { status: 'loading', data: null, error: null },

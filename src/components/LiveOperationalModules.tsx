@@ -1,3 +1,4 @@
+import {ExpiredWastePanel} from './ExpiredWastePanel';
 import {PremixFifoReview} from '../plugins/express-cashier/PremixFifoReview';
 import {callCandidateOwnerAdmin as productionRequest} from '../lib/posApiClient';
 import React, { useMemo, useState } from 'react';
@@ -721,6 +722,7 @@ export const LiveIngredientsView: React.FC = () => {
               </button>
             ))}
           </div>
+          <ExpiredWastePanel />
           <ResourceBoundary state={live.stock} title="ingredient stock" onRetry={() => void live.refresh()}>
             {knownAvailability&&unavailableRows>0&&<p role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">{unavailableRows} ingredient(s) have recorded stock excluded from use. Check expired or unavailable lots before using or adjusting physical stock.</p>}
             {!knownAvailability&&rows.length>0&&<p className="text-xs text-[#6B5D57]">Expired/unavailable balances have not been verified by this backend.</p>}
