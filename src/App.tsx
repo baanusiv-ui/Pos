@@ -202,14 +202,14 @@ function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactN
     case 'suppliers':
       return <LiveOwnerActions tab="Suppliers"><LiveSuppliersView /></LiveOwnerActions>;
     case 'daily_expenses':
-      return <LiveOwnerActions tab="Daily expense"><LiveFinanceView title="Daily Expenses" filterType="EXPENSE" /></LiveOwnerActions>;
+      return <LiveFinanceView key="daily_expenses" title="Daily Expenses" filterType="EXPENSE" />;
     case 'petty_cash':
-      return <LiveOwnerActions tab="Petty cash"><LiveFinanceView title="Petty Cash" filterType="PETTY_CASH" /></LiveOwnerActions>;
+      return <LiveFinanceView key="petty_cash" title="Petty Cash" filterType="PETTY_CASH" />;
     case 'investment_assets':
-      return <LiveOwnerActions tab="Capital investment"><LiveFinanceView title="Capital Investments" filterType="INVESTMENT" /></LiveOwnerActions>;
+      return <LiveFinanceView key="investment_assets" title="Capital Investments" filterType="INVESTMENT" />;
     case 'finance_accounting':
     case 'bank_reconciliation':
-      return <LiveOwnerActions tab="Finance"><LiveFinanceView /></LiveOwnerActions>;
+      return <LiveFinanceView key={activeModule} />;
     case 'reports':
       return <LiveReportsView />;
     case 'employees_attendance':

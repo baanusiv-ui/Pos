@@ -9,6 +9,8 @@ import {build} from 'esbuild';
 import {chromium} from '../supabase-runtime/node_modules/playwright-core/index.mjs';
 import pg from '../supabase-runtime/node_modules/pg/lib/index.js';
 import {mountFinance} from '../supabase-runtime/finance.mjs';
+import {mountOwnerAdmin} from '../supabase-runtime/owner-admin.mjs';
+import {createGoogleOwnerAuthorization} from '../supabase-runtime/google-owner-authorization.mjs';
 
 const url=process.env.POS_FINANCE_PG_URL??'';
 if(process.env.NODE_ENV!=='test'||process.env.POS_FINANCE_PG_TEST!=='1'||!/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost)[:/]/.test(url))throw Error('Disposable loopback PostgreSQL test only');
@@ -30,14 +32,26 @@ try{
  await db.query(readFileSync('supabase-runtime/finance.sql','utf8'));
 
  const owner={ok:true,organizationId:'paanagam',outletId:'branch_valayapatty',userId:ownerId,role:'OWNER',aal:'aal2'};
+ Object.assign(process.env,{RENDER:'true',POS_OWNER_AUTH_POLICY:'google_only',PAANAGAM_SUPABASE_CANDIDATE:'1',POS_EXPRESS_CANDIDATE:'1'});
+ const sid=randomUUID();
+ const authorizeGoogle=createGoogleOwnerAuthorization({mode:'google_only',requiredOwner:async()=>null,
+  verifyClaims:async token=>token==='google.fixture.token'?{data:{claims:{iss:'https://dmazzhiyljwxwthkzsuv.supabase.co/auth/v1',aud:'authenticated',role:'authenticated',is_anonymous:false,aal:'aal1',sub:ownerId,session_id:sid,exp:Math.floor(Date.now()/1000)+3600}}}:{error:true},
+  lookup:async(uid,session)=>uid===ownerId&&session===sid?'OWNER':null});
  const runtime={query:(s,a)=>db.query(s,a),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'},
-  authorize:async r=>r.authorization==='Bearer fixture-owner'?owner:{ok:false,status:403}};
+  googleHttp:true,authorize:async r=>r.authorization==='Bearer fixture-owner'?owner:authorizeGoogle(r)};
  const app=express();
  mountFinance(app,runtime,express);
+ mountOwnerAdmin(app,runtime,express);
  const result=await build({stdin:{contents:"import React from 'react';import {createRoot} from 'react-dom/client';import {OwnerFinance} from './src/plugins/finance/OwnerFinance';createRoot(document.getElementById('app')).render(<OwnerFinance token={async()=>'fixture-owner'} logout={()=>{}}/>);",loader:'tsx',resolveDir:process.cwd()},
   bundle:true,write:false,outfile:'test.js',define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'}});
  app.get('/',(_q,res)=>res.send('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"><div id="app"></div></div><link rel="stylesheet" href="/test.css"><script src="/test.js"></script>'));
  for(const f of result.outputFiles){const ext=f.path.split('.').pop();app.get('/test.'+ext,(_q,res)=>res.type(ext).send(f.text));}
+ const modern=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';
+ import {LiveFinanceView} from './src/components/LiveOperationalModules';import {LiveBackendContext} from './src/lib/liveBackendContext';
+ const previewReadOnly=location.search==='?preview';const state={role:'OWNER',ownerTools:true,previewReadOnly,authenticationMethod:'google_session',cashEnabled:false,sessionExpired:false,loading:false,workspace:{data:null,error:null},financeRows:{status:'ready',data:[],error:null},financeSummary:null,cashFlow:null,token:async()=>'google.fixture.token',refresh:async()=>{},logout:async()=>{}};
+ createRoot(document.getElementById('app')).render(<LiveBackendContext.Provider value={state as any}><LiveFinanceView title="Capital Investments" filterType="INVESTMENT"/></LiveBackendContext.Provider>);`,loader:'tsx',resolveDir:process.cwd()},bundle:true,write:false,outfile:'modern.js',loader:{'.jpg':'dataurl'},define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'}});
+ app.get('/modern',(_q,res)=>res.send('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"><div id="app"></div></div><link rel="stylesheet" href="/modern.css"><script src="/modern.js"></script>'));
+ for(const f of modern.outputFiles){const ext=f.path.split('.').pop();app.get('/modern.'+ext,(_q,res)=>res.type(ext).send(f.text));}
  server=await new Promise(ok=>{const s=app.listen(0,'127.0.0.1',()=>ok(s));});
  const base='http://127.0.0.1:'+server.address().port;
 
@@ -118,6 +132,23 @@ try{
  // A caller without the owner identity is refused by the API.
  const denied=await page.evaluate(async()=>(await fetch('/api/candidate/finance',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer other'},body:JSON.stringify({op:'list'})})).status);
  assert.equal(denied,403);
+ // Modern dashboard: visible Add entry -> direct capital form -> actual scoped Google owner route.
+ const modernPage=await browser.newPage({viewport:{width:375,height:760}});
+ await modernPage.goto(base+'/modern?preview');
+ await modernPage.getByText(/This preview is read-only/).waitFor();
+ assert.equal(await modernPage.getByRole('button',{name:'+ Add entry',exact:true}).count(),0);
+ await modernPage.goto(base+'/modern');
+ await modernPage.getByRole('button',{name:'+ Add entry',exact:true}).click();
+ const form=modernPage.locator('form');
+ await form.getByLabel('Amount (₹)').fill('12.34');
+ assert.equal(await form.getByLabel('Entry type').inputValue(),'OWNER_CAPITAL');
+ await form.getByLabel('Investor name').fill('Modern test capital');
+ await form.getByRole('button',{name:'Save entry',exact:true}).click();
+ await modernPage.getByText('Saved. Entry added to the ledger.').waitFor();
+ await modernPage.getByText('Modern test capital',{exact:false}).waitFor();
+ await modernPage.getByRole('button',{name:'Return to finance records'}).click();
+ await modernPage.getByRole('button',{name:'+ Add entry',exact:true}).waitFor();
+ await modernPage.close();
  assert.deepEqual(errors,[]);
  console.log('finance browser check passed');
 }finally{

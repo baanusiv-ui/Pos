@@ -1,3 +1,5 @@
+import {OwnerFinance} from '../plugins/finance/OwnerFinance';
+import {adminRequest} from '../plugins/express-cashier/OwnerAdmin';
 import {ExpiredWastePanel} from './ExpiredWastePanel';
 import {PremixFifoReview} from '../plugins/express-cashier/PremixFifoReview';
 import {callCandidateOwnerAdmin as productionRequest} from '../lib/posApiClient';
@@ -103,7 +105,8 @@ const PageHeader: React.FC<{
   subtitle: string;
   onRefresh?: () => void;
   loading?: boolean;
-}> = ({ title, subtitle, onRefresh, loading }) => (
+  action?: React.ReactNode;
+}> = ({ title, subtitle, onRefresh, loading, action }) => (
   <div className="flex flex-wrap items-start justify-between gap-3">
     <div>
       <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#231917] dark:text-[#F7F1E8]">
@@ -111,7 +114,7 @@ const PageHeader: React.FC<{
       </h1>
       <p className="text-xs sm:text-sm text-[#6B5D57] dark:text-[#B6A9A2] mt-0.5">{subtitle}</p>
     </div>
-    {onRefresh && (
+    <div className="flex flex-wrap items-center gap-2">{action}{onRefresh && (
       <button
         type="button"
         onClick={onRefresh}
@@ -121,7 +124,7 @@ const PageHeader: React.FC<{
         <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
         Refresh
       </button>
-    )}
+    )}</div>
   </div>
 );
 
@@ -1131,7 +1134,20 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
   const live = useLiveBackend();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'REVERSED'>('ALL');
+  const [adding,setAdding]=useState(false);
+  const token=live?.token;
+  const admin=React.useCallback((op:string,input?:unknown)=>{
+    if(!token) return Promise.reject(new Error('Owner session unavailable'));
+    return op==='stock'?adminRequest(token,'stock'):adminRequest(token,'finance',{op,input});
+  },[token]);
   if (!live) return null;
+  // Access is independent of commercial billing. The server still enforces
+  // owner authorization and denies all writes in a read-only preview.
+  const canAdd=live.role==='OWNER'&&live.ownerTools&&!live.previewReadOnly&&!live.sessionExpired;
+  if(adding&&canAdd) return <div className="space-y-4">
+    <button type="button" className="px-4 py-2 rounded-lg border border-[#6B1D2F] font-semibold" onClick={()=>{setAdding(false);void live.refresh()}}>Return to finance records</button>
+    <OwnerFinance embedded initialEntryType={filterType==='INVESTMENT'?'OWNER_CAPITAL':filterType==='PETTY_CASH'?'PETTY_CASH':'DAILY'} admin={admin} token={live.token} logout={live.logout}/>
+  </div>;
   const rows = live.financeRows.data ?? [];
   const cf = live.cashFlow;
   const fs = live.financeSummary;
@@ -1158,7 +1174,10 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
 
   return (
     <div className="space-y-5">
-      <PageHeader title={title} subtitle="Authoritative Supabase owner finance ledger with signed reversal audit trail" onRefresh={() => void live.refresh()} loading={live.loading} />
+      <PageHeader title={title} subtitle="Authoritative Supabase owner finance ledger with signed reversal audit trail" onRefresh={() => void live.refresh()} loading={live.loading}
+        action={canAdd?<button type="button" onClick={()=>setAdding(true)} className="inline-flex min-h-11 items-center px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold">+ Add entry</button>:undefined}/>
+      {live.previewReadOnly&&<p role="status" className="rounded-lg border border-amber-300 p-3 text-sm">This preview is read-only. <a className="underline font-semibold" href="https://pos.96degree.co.in">Open production POS</a> to add entries.</p>}
+      {!live.previewReadOnly&&live.role==='OWNER'&&!canAdd&&<p role="status" className="rounded-lg border border-amber-300 p-3 text-sm">Owner entry access is unavailable. Sign in again with your authorized Google account.</p>}
       <ResourceBoundary state={live.financeRows} title="finance ledger" onRetry={() => void live.refresh()}>
         {cf && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
