@@ -90,6 +90,9 @@ export interface LiveStockIngredient {
   name: string;
   unit: string;
   quantity: number;
+  recordedQuantity?: number;
+  expiredQuantity?: number;
+  unavailableQuantity?: number;
 }
 
 export interface LiveStockPayload {
@@ -109,6 +112,8 @@ export interface LiveFifoLot {
   date: string;
   remaining: number;
   value: number;
+  expiryDate?: string;
+  expiresAt?: string;
 }
 
 export interface LiveOwnerReview {

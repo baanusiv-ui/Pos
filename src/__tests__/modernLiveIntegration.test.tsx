@@ -377,6 +377,17 @@ describe('Modern AI Studio live backend integration', () => {
     expect(html).toContain('12,630');
   });
 
+  it('distinguishes recorded, usable and expired inventory without fabricating unavailable stock',()=>{
+    const old=buildLiveState();
+    expect(renderWithProviders(<LiveIngredientsView/>,old)).toContain('Expired/unavailable balances have not been verified');
+    const state=buildLiveState({stock:ready({...old.stock.data!,stock:[{id:'milk',name:'Milk',unit:'ml',quantity:1000,recordedQuantity:1950,expiredQuantity:950,unavailableQuantity:950}]})});
+    const html=renderWithProviders(<LiveIngredientsView/>,state);
+    expect(html).toContain('recorded stock excluded from use');
+    expect(html).toContain('950 expired');
+    expect(html).toContain('1950');
+    expect(html).toContain('1000');
+  });
+
   it('never substitutes demo records or zero balances on loading, error, 401 expired, or 403 forbidden', () => {
     const loadingState = buildLiveState({
       workspace: { status: 'loading', data: null, error: null },

@@ -666,16 +666,18 @@ export const LiveMenuView: React.FC = () => {
 export const LiveIngredientsView: React.FC = () => {
   const live = useLiveBackend();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'STOCKED' | 'ZERO'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'STOCKED' | 'ZERO' | 'UNAVAILABLE'>('ALL');
   const [tab, setTab] = useState<'BALANCES' | 'FIFO' | 'MOVEMENTS'>('BALANCES');
   if (!live) return null;
   const rows = live.stock.data?.stock ?? [];
   const stocked = rows.filter(r => r.quantity > 0).length;
   const zero = rows.length - stocked;
+  const unavailableRows=rows.filter(r=>typeof r.unavailableQuantity==='number'&&r.unavailableQuantity>0).length;
+  const knownAvailability=rows.length>0&&rows.every(r=>Number.isFinite(r.recordedQuantity)&&Number.isFinite(r.expiredQuantity)&&Number.isFinite(r.unavailableQuantity));
   const fifoCount = live.ownerReview.data?.fifo.length ?? 0;
   const moveCount = live.movements.data?.length ?? 0;
   const filtered = rows.filter(r => {
-    const okF = filter === 'ALL' || (filter === 'STOCKED' ? r.quantity > 0 : r.quantity <= 0);
+    const okF = filter === 'ALL' || (filter === 'STOCKED' ? r.quantity > 0 : filter==='UNAVAILABLE' ? (r.unavailableQuantity??0)>0 : r.quantity <= 0);
     const okQ = !query.trim() || r.name.toLowerCase().includes(query.toLowerCase()) || r.id.toLowerCase().includes(query.toLowerCase());
     return okF && okQ;
   });
@@ -713,13 +715,15 @@ export const LiveIngredientsView: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-3 top-2.5" />
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search ingredients…" className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-3 py-2 text-xs" />
             </div>
-            {([['ALL', `All (${rows.length})`], ['STOCKED', `Stocked (${stocked})`], ['ZERO', `Zero stock (${zero})`]] as const).map(([k, lbl]) => (
+            {([['ALL', `All (${rows.length})`], ['STOCKED', `Stocked (${stocked})`], ['ZERO', `Zero stock (${zero})`], ... (knownAvailability ? [['UNAVAILABLE',`Unavailable (${unavailableRows})`] as const] : [])] as const).map(([k, lbl]) => (
               <button key={k} type="button" onClick={() => setFilter(k)} className={`px-3 py-2 rounded-lg text-xs font-medium border ${filter === k ? 'bg-[#6B1D2F] text-white border-[#6B1D2F]' : 'bg-white dark:bg-[#1D1716] border-[#E6DDD0] dark:border-[#2E2422]'}`}>
                 {lbl}
               </button>
             ))}
           </div>
           <ResourceBoundary state={live.stock} title="ingredient stock" onRetry={() => void live.refresh()}>
+            {knownAvailability&&unavailableRows>0&&<p role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">{unavailableRows} ingredient(s) have recorded stock excluded from use. Check expired or unavailable lots before using or adjusting physical stock.</p>}
+            {!knownAvailability&&rows.length>0&&<p className="text-xs text-[#6B5D57]">Expired/unavailable balances have not been verified by this backend.</p>}
             <div className="rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] overflow-x-auto max-h-[60vh]">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-[#FAF6F0] dark:bg-[#261E1D] text-[#6B5D57] dark:text-[#B6A9A2]">
@@ -727,6 +731,8 @@ export const LiveIngredientsView: React.FC = () => {
                     <th className="text-left px-4 py-2.5">Ingredient</th>
                     <th className="text-left px-4 py-2.5">ID</th>
                     <th className="text-right px-4 py-2.5">Usable Stock</th>
+                    <th className="text-right px-4 py-2.5">Recorded</th>
+                    <th className="text-right px-4 py-2.5">Expired / unavailable</th>
                     <th className="text-left px-4 py-2.5">Unit</th>
                   </tr>
                 </thead>
@@ -736,6 +742,8 @@ export const LiveIngredientsView: React.FC = () => {
                       <td className="px-4 py-2 font-medium">{r.name}</td>
                       <td className="px-4 py-2 font-mono-tabular text-[#6B5D57]">{r.id}</td>
                       <td className={`px-4 py-2 text-right font-mono-tabular font-semibold ${r.quantity > 0 ? 'text-[#1E4D3B] dark:text-[#6EE7B7]' : 'text-[#6B5D57]/60'}`}>{r.quantity}</td>
+                      <td className="px-4 py-2 text-right">{Number.isFinite(r.recordedQuantity)?r.recordedQuantity:'Not verified'}</td>
+                      <td className="px-4 py-2 text-right">{Number.isFinite(r.expiredQuantity)&&Number.isFinite(r.unavailableQuantity)?<><span className={r.expiredQuantity!>0?'text-red-700 font-semibold':''}>{r.expiredQuantity} expired</span><br/>{r.unavailableQuantity} unavailable</>:'Not verified'}</td>
                       <td className="px-4 py-2">{r.unit}</td>
                     </tr>
                   ))}
@@ -769,19 +777,21 @@ export const LiveFifoView: React.FC = () => {
                 <th className="text-left px-4 py-2.5">Batch Code</th>
                 <th className="text-left px-4 py-2.5">Ingredient</th>
                 <th className="text-left px-4 py-2.5">Received</th>
+                <th className="text-left px-4 py-2.5">Expiry</th>
                 <th className="text-right px-4 py-2.5">Remaining</th>
                 <th className="text-right px-4 py-2.5">Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6DDD0]/60 dark:divide-[#2E2422]">
               {lots.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-6 text-center text-[#6B5D57]">No eligible FIFO lots found.</td></tr>
+                <tr><td colSpan={6} className="px-4 py-6 text-center text-[#6B5D57]">No eligible FIFO lots found.</td></tr>
               ) : (
                 lots.map(l => (
                   <tr key={`${l.ingredient}:${l.code}:${l.date}`}>
                     <td className="px-4 py-2.5 font-mono-tabular font-semibold">{l.code}</td>
                     <td className="px-4 py-2.5">{nameOf(l.ingredient)}</td>
                     <td className="px-4 py-2.5 font-mono-tabular">{fmtTime(l.date)}</td>
+                    <td className="px-4 py-2.5 font-mono-tabular">{l.expiresAt?fmtTime(l.expiresAt):l.expiryDate??'Not recorded'}</td>
                     <td className="px-4 py-2.5 text-right font-mono-tabular">{l.remaining}</td>
                     <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold">{formatINR(l.value)}</td>
                   </tr>
