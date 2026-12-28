@@ -32,3 +32,14 @@ body>#root>main.auth.fin .fin-row-actions button,body>#root>main.auth.fin .fin-f
  .print-only{display:block}
  .fin-tx li{break-inside:avoid}
 }
+/* The modern owner workspace is nested inside the dashboard, not #root > main. */
+.fin-embedded{width:100%;max-width:760px;padding:1rem;border:1px solid #e6ddd0;border-radius:16px;background:white;color:#231917;box-sizing:border-box}
+.fin-embedded form{display:grid;gap:12px}
+.fin-embedded form label{display:grid;gap:4px;font-weight:600;font-size:.9rem}
+.fin-embedded form input:not([type=checkbox]),.fin-embedded form select{width:100%;border:1px solid #b6a9a2;border-radius:8px;min-height:44px;padding:8px;background:white;color:#231917;box-sizing:border-box}
+.fin-embedded button{border:1px solid #6b1d2f;border-radius:8px;min-height:44px;padding:8px 12px;color:#6b1d2f;font-weight:600;background:white}
+.fin-embedded button:disabled{opacity:.5;cursor:not-allowed}
+.fin-embedded .fin-tabs button.on,.fin-embedded form button[type=submit],.fin-embedded form>button:not([type]){color:white;background:#6b1d2f}
+.fin-embedded form .notice{padding:10px;border:1px solid #e6ddd0;border-radius:8px}
+.fin-embedded .fin-actions{flex-wrap:wrap}
+@media(max-width:480px){.fin-embedded .fin-tabs{grid-template-columns:repeat(2,1fr)}}
