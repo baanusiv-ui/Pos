@@ -12,3 +12,6 @@ Reuse components and token definitions. Keep readable type and contrast, visible
 Press F2 to focus menu search. Enter adds the only visible match or a unique exact SKU or barcode within the active filters. Configurable items still open their options. Select a line quantity and type 1–9999, then press Enter or leave the field to apply. Escape cancels. Use minus to remove the last unit. Mobile Cash & Print records a cash sale and requests printing. Choose Review for other tenders.
 ## Live cashier entry
 Use F2 to select search. Enter adds a unique visible result or a unique exact SKU, barcode or slot. Enter 1 then OK on the keypad for slot 01, or type 01 directly. Select the quantity to enter 1–999. Enter or leaving the field applies the edit. Escape and invalid values restore the previous quantity. On phones, Review jumps to the bill and Collect cash stays at the bottom. The same shift, pending payment and preview restrictions apply on every screen.
+
+## Owner workspace entry
+Use the shared workspace styles for keyboard focus and mobile touch targets. Owner editors use labelled fields and grouped actions. Numeric fields request whole-number or decimal keyboards according to their units. Supplier filtering is local to the displayed records. Cancel resets the supplier draft without posting a change.

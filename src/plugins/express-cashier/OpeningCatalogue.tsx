@@ -96,7 +96,7 @@ export function OpeningCatalogue({command,close,openExpenses,openInventory,admin
     <label>Tamil name (optional)<input name="tamilName" maxLength={120}/></label>
     <label>Category<input name="category" required maxLength={100}/></label>
     <label>Department<select name="department"><option value="BEVERAGE">Beverage</option><option value="KITCHEN">Kitchen</option><option value="BAKERY">Bakery</option></select></label>
-    <label>Selling price (₹)<input name="price" type="number" min="0.01" max="1000000" step="0.01" required/></label>
+    <label>Selling price (₹)<input name="price" type="number" inputMode="decimal" min="0.01" max="1000000" step="0.01" required/></label>
     <label>Vegetarian<select name="veg" required defaultValue=""><option value="" disabled>Select</option><option value="yes">Yes</option><option value="no">No</option></select></label>
     <label>Allergens (comma separated, if any)<input name="allergens"/></label>
     <p>New products are saved disabled for billing until approved.</p>

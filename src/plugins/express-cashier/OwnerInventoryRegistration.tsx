@@ -38,9 +38,9 @@ export function OwnerInventoryRegistration({command,onSaved}:{command:Command;on
  <label>Ingredient name <input value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/></label>
  <label>Category <select value={category} onChange={e=>{setCategory(e.target.value);if(e.target.value==='Packaging'){setUnit('nos');setPerishable(false);}}}><option>Raw materials</option><option>Packaging</option></select></label>
  <label>Storage unit <select value={unit} disabled={category==='Packaging'} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label>
- <label>Reorder quantity <input type="number" min="0" max="100000000" step={unit==='nos'?1:0.000001} value={reorder} onChange={e=>setReorder(e.target.value)} required/></label>
+ <label>Reorder quantity <input type="number" inputMode={unit==='nos'?'numeric':'decimal'} min="0" max="100000000" step={unit==='nos'?1:0.000001} value={reorder} onChange={e=>setReorder(e.target.value)} required/></label>
  <label><input type="checkbox" checked={perishable} disabled={category==='Packaging'} onChange={e=>setPerishable(e.target.checked)}/> Perishable</label>
- {perishable&&<label>Shelf life (days) <input type="number" min="1" max="3650" value={life} onChange={e=>setLife(e.target.value)} required/></label>}
+ {perishable&&<label>Shelf life (days) <input type="number" inputMode="numeric" min="1" max="3650" value={life} onChange={e=>setLife(e.target.value)} required/></label>}
  <button type="submit">{busy?'Saving…':'Save ingredient'}</button>
  </fieldset></form><p role="status">{message}</p></section>;
 }

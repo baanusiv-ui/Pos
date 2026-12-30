@@ -52,6 +52,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
  const tab=module??current,select=navigate??setCurrent;
  const [menu,setMenu]=useState<{products:Product[];display:MenuDisplay}>();
  const [menuOpen,setMenuOpen]=useState(false);
+ const [supplierQuery,setSupplierQuery]=useState('');
  const [stock,setStock]=useState<Stock>();
  const [note,tell]=useState('');
  const [busy,lock]=useState(false);
@@ -68,6 +69,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
   }
   return ()=>{active=false};
  },[tab,command]);
+ const filteredSuppliers=stock?.suppliers.filter(s=>s.name.toLowerCase().includes(supplierQuery.trim().toLowerCase()))??[];
  const back=()=>select(module?'Dashboard':'Catalogue');
  if(['Finance','Daily expense','Petty cash','Capital investment'].includes(tab))return <OwnerFinance key={tab} initialEntryType={tab==='Daily expense'?'DAILY':tab==='Petty cash'?'PETTY_CASH':tab==='Capital investment'?'OWNER_CAPITAL':undefined} readOnly={previewReadOnly} admin={finance} token={token} logout={logout} openRegister={back}/>;
  return <div className={module?"owner-editor":"xc-root ops"}>{!module&&<>
@@ -84,20 +86,25 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
     ?<p role="status">Inventory import and direct purchases are disabled in read-only preview mode.</p>
     :tab==='Inventory'&&googleOwner?<OwnerInventoryRegistration command={command} onSaved={()=>tell('Refresh inventory to view the new ingredient.')}/>:<InventoryImport key={tab} purchaseOnly={tab==='Purchases'} ingredientOnly={tab==='Inventory'} run={v=>tab==='Purchases'&&googleOwner?googlePurchaseRequest(token,v):command('inventoryImport',v)} refresh={()=>tell('')}/>)}
    {tab==='Staff'&&<OutletStaff admin readOnly={previewReadOnly} command={command}/>}
-   {tab==='Suppliers'&&stock&&<><form onSubmit={async e=>{
+   {tab==='Suppliers'&&stock&&<><form className="supplier-entry" onSubmit={async e=>{
     e.preventDefault();if(busy||previewReadOnly)return;
     const form=e.currentTarget,values=new FormData(form);
     lock(true);tell('');
     try{
      await command('purchase',{op:'supplier',revision:stock.revision,name:values.get('name'),phone:values.get('phone'),creditDays:Number(values.get('creditDays')),gstin:''});
-     form.reset();setStock(await command('stock'));tell('Supplier saved.');
+     form.reset();setSupplierQuery('');setStock(await command('stock'));tell('Supplier saved.');
     }catch{tell('Save unconfirmed. Refresh suppliers before retrying.')}finally{lock(false)}
    }}>
-    <label>Supplier name<input name="name" required maxLength={160} disabled={busy||previewReadOnly}/></label>
-    <label>Phone<input name="phone" type="tel" disabled={busy||previewReadOnly}/></label>
-    <label>Credit days<input name="creditDays" type="number" min={0} max={365} defaultValue={0} required disabled={busy||previewReadOnly}/></label>
-    <button disabled={busy||previewReadOnly}>Add supplier</button><button type="reset" disabled={busy||previewReadOnly}>Cancel</button>
-   </form>{stock.suppliers.map(s=><p key={s.id}>{s.name}</p>)}</>}
+    <label>Supplier name<input name="name" autoComplete="organization" placeholder="Business name" required maxLength={160} disabled={busy||previewReadOnly}/></label>
+    <label>Phone<input name="phone" type="tel" autoComplete="tel" placeholder="Optional" disabled={busy||previewReadOnly}/></label>
+    <label>Credit days<input name="creditDays" type="number" inputMode="numeric" min={0} max={365} defaultValue={0} required disabled={busy||previewReadOnly}/></label>
+    <div className="xc-actions"><button type="submit" disabled={busy||previewReadOnly}>Add supplier</button><button type="reset" disabled={busy||previewReadOnly}>Cancel</button></div>
+   </form><section className="supplier-directory">
+    <h3>Suppliers ({filteredSuppliers.length})</h3>
+    <input type="search" aria-label="Search suppliers" placeholder="Search suppliers" value={supplierQuery} onChange={e=>setSupplierQuery(e.target.value)}/>
+    <ul>{filteredSuppliers.map(s=><li key={s.id}>{s.name}</li>)}</ul>
+    {!filteredSuppliers.length&&<p role="status">{stock.suppliers.length?"No matching suppliers":"No suppliers yet"}</p>}
+   </section></>}
    {tab==='Settings'&&<>
     <button className="billing-menu-launch" type="button" disabled={!menu} onClick={()=>setMenuOpen(true)}>Billing Menu Configuration</button>
     {capabilities&&(
@@ -145,10 +152,10 @@ function ManualBomDraft({command,readOnly}:{command:(op:string,input?:unknown)=>
   finally{saving.current=false;setBusy(false);}
  }}>
  <fieldset disabled={busy}><label>Product<select name="product" required defaultValue=""><option value="">Select product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}</select></label>
- <label>New recipe version<input name="version" type="number" min="1" max="1000000" step="1" required/></label>
- <label>Batch yield (portions)<input name="yield" type="number" min="1" max="100000" step="1" defaultValue="1" required/></label>
- {lines.map((l,i)=><div key={i}><label>Ingredient<select required value={l.ingredientId} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,ingredientId:e.target.value}:x))}><option value="">Select ingredient</option>{ingredients.map(x=><option key={x.id} value={x.id}>{x.name} · {x.unit}</option>)}</select></label>
- <label>Quantity<input required type="number" min="0.000001" max="100000000" step="0.000001" value={l.quantity} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,quantity:e.target.value}:x))}/></label>
+ <label>New recipe version<input name="version" type="number" inputMode="numeric" min="1" max="1000000" step="1" required/></label>
+ <label>Batch yield (portions)<input name="yield" type="number" inputMode="numeric" min="1" max="100000" step="1" defaultValue="1" required/></label>
+ {lines.map((l,i)=><div className="recipe-line" key={i}><label>Ingredient<select required value={l.ingredientId} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,ingredientId:e.target.value}:x))}><option value="">Select ingredient</option>{ingredients.map(x=><option key={x.id} value={x.id}>{x.name} · {x.unit}</option>)}</select></label>
+ <label>Quantity<input required type="number" inputMode="decimal" min="0.000001" max="100000000" step="0.000001" value={l.quantity} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,quantity:e.target.value}:x))}/></label>
  <label>Unit<select value={l.unit} onChange={e=>setLines(old=>old.map((x,j)=>j===i?{...x,unit:e.target.value}:x))}>{['g','kg','ml','l','nos'].map(u=><option key={u}>{u}</option>)}</select></label>
  <button type="button" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,j)=>j!==i))}>Remove</button></div>)}
  <button type="button" disabled={lines.length>=500} onClick={()=>setLines(old=>[...old,{ingredientId:'',quantity:'',unit:'g'}])}>Add ingredient</button>
