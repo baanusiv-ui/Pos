@@ -17,6 +17,8 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  ArrowRight,
+  LayoutDashboard,
   Boxes,
   CheckCircle2,
   ClipboardCheck,
@@ -208,12 +210,13 @@ export const LiveDashboardView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-[#35271E] text-white p-5 sm:p-7">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#231917] dark:text-[#F7F1E8]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#F4C15E] mb-2"><LayoutDashboard aria-hidden="true" className="w-4 h-4" /> Paanagam Café · POS</div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
             {ta ? 'நிர்வாக முகப்பு' : 'Executive Dashboard'}
           </h1>
-          <p className="text-xs sm:text-sm text-[#6B5D57] dark:text-[#B6A9A2] mt-1">
+          <p className="text-xs sm:text-sm text-[#F8F5EF] mt-1">
             {today} · IST · Valayapatty · {ta ? 'பானகம் கஃபே' : 'Paanagam Café'}
           </p>
         </div>
@@ -417,15 +420,15 @@ export const LiveDashboardView: React.FC = () => {
 
       <div className="space-y-3">
         <h2 className="font-display text-lg font-bold">{ta ? 'விரைவு செயல்கள்' : 'Quick actions'}</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {quickLinks.map(id => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveModule(id)}
-              className="rounded-xl min-h-[48px] border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] px-3.5 py-2.5 text-left text-xs font-semibold hover:border-[#6B1D2F] dark:hover:border-[#EAB344] transition"
+              className="rounded-xl min-h-[64px] border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] px-4 py-3 text-left text-sm font-semibold flex items-center justify-between gap-3 hover:border-[#6B1D2F] dark:hover:border-[#EAB344] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D99B26] transition"
             >
-              {labelModule(id, language)}
+              <span>{labelModule(id, language)}</span><ArrowRight aria-hidden="true" className="w-4 h-4 shrink-0" />
             </button>
           ))}
         </div>

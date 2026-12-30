@@ -1,4 +1,5 @@
 import {savePurchase} from './purchaseSave';
+import {purchaseDraftDisplay} from './purchaseDraftDisplay';
 import {ingredientKey,ownerRoster} from '../../engines/ownerIngredients';
 import { inventoryDraftStore, inventoryStep } from './inventoryDraft';
 import React, { useEffect, useRef, useState } from 'react';
@@ -127,11 +128,7 @@ export function InventoryImport({
       lock(false);
     }
   }
-  const totals = new Map<string,number>();
-  for(const row of draft.purchases){
-    const key=row[2]+' · '+row[0];
-    totals.set(key,(totals.get(key)??0)+Math.round(Number(row[6])*Number(row[8])*100));
-  }
+  const draftDisplay = purchaseDraftDisplay(draft.purchases);
   const review = draft.ingredients.filter((r) => r[3] === 'REVIEW');
   function editor(key: 'ingredients' | 'purchases') {
     const purchase = key === 'purchases',
@@ -143,12 +140,12 @@ export function InventoryImport({
       <>
         {rows.map((row, i) =>
           !purchase && row[3] === 'REVIEW' ? null : (
-            <fieldset key={i} style={{ minWidth: 0, marginBlock: 12 }}>
+            <fieldset key={i} className="pos-inventory-row" style={{ minWidth: 0, marginBlock: 12 }}>
               <legend>
                 {purchase ? 'Purchase' : 'Ingredient'} · {i + 2}
               </legend>
               <div
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8 }}
+                className="pos-inventory-fields"
               >
                 {headers[purchase ? 1 : 0].map((field, j) => {
                   if (!purchase && j >= 4) return null;
@@ -304,7 +301,7 @@ export function InventoryImport({
     );
   }
   return (
-    <section>
+    <section className="pos-inventory-entry">
       <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0 }}>
         <div className="xc-actions" style={{ flexWrap: 'wrap' }}>
           {[...(purchaseOnly ? [] : [masterTab]), ...(previewOnly || ingredientOnly ? [] : [purchaseTab,'Suppliers','FIFO Stock','Import History'])].map((t) => (
@@ -429,9 +426,12 @@ export function InventoryImport({
                 {!master && <p>No GST. CASH
                   uses the sales drawer. BANK and UPI use the business bank account. CREDIT posts to payables.
                 </p>}
-                {!master && !!totals.size && <section>
-                  <strong>Draft total · {currency([...totals.values()].reduce((a,b)=>a+b,0))}</strong>
-                  {[...totals].map(([label,value])=><p key={label}>{label} · {currency(value)}</p>)}
+                {!master && draft.purchases.length > 0 && <section className="pos-inventory-draft-total" aria-live="polite">
+                  {draftDisplay.overflow
+                    ? <p role="alert">Draft total exceeds the safe amount range. Review the entered rates and quantities.</p>
+                    : <><strong>{draftDisplay.incomplete ? 'Draft subtotal (completed amounts only)' : 'Draft total'} · {currency(draftDisplay.totalPaise)}</strong>
+                      {[...draftDisplay.groups].map(([label,value])=><p key={label}>{label} · {currency(value)}</p>)}</>}
+                  {!!draftDisplay.incomplete && <p>{draftDisplay.incomplete} line(s) need a valid quantity and rate. Final total is verified by the server before posting.</p>}
                   {draft.purchases.some(r=>!r[10])&&<p>Select payment for each purchase before posting.</p>}
                   {draft.purchases.map((r,i)=>!r[11]&&data.master.some((m:any)=>m.id===r[4]&&m.perishable)?<p key={i}>{r[5]} · expiry required</p>:null)}
                 </section>}

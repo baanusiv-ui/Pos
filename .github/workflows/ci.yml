@@ -101,6 +101,7 @@ jobs:
           POS_BROWSER_TOOL_PATH="$RUNNER_TEMP/pos-browser-tool/node_modules/playwright" node scripts/browser-owner-mfa.mjs
           POS_BROWSER_TOOL_PATH="$RUNNER_TEMP/pos-browser-tool/node_modules/playwright" node scripts/browser-google-owner.mjs
           POS_BROWSER_TOOL_PATH="$RUNNER_TEMP/pos-browser-tool/node_modules/playwright" node scripts/browser-premix.mjs
+          POS_BROWSER_TOOL_PATH="$RUNNER_TEMP/pos-browser-tool/node_modules/playwright" node scripts/browser-frontend-ui-port.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: semi-finished-synthetic-screens

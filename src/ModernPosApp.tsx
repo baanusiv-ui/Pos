@@ -199,8 +199,8 @@ const HeritageShell: React.FC<{
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1 leading-snug">
                 {ta
-                  ? 'பாரம்பரிய சுவையும் நவீன வணிக நிர்வாகமும்'
-                  : 'Tamil Heritage Hospitality Meets Unified Operations'}
+                  ? 'உங்கள் கஃபே. ஒரே நிர்வாக தளம்.'
+                  : 'Your café. One simple workspace.'}
               </h1>
             </div>
           </div>
@@ -214,15 +214,15 @@ const HeritageShell: React.FC<{
               </div>
               <div className="p-3.5 rounded-xl bg-[#FAF6F0] dark:bg-[#261E1D] border border-[#E6DDD0] dark:border-[#2E2422]">
                 <p className="text-[11px] text-[#6B5D57] dark:text-[#B6A9A2]">
-                  {ta ? 'நாணயம் மற்றும் நேரம்' : 'Standard'}
+                  {ta ? 'நாணயம் மற்றும் நேரம்' : 'Currency & time'}
                 </p>
                 <p className="font-semibold mt-0.5 text-sm font-mono-tabular">INR (₹) · IST</p>
               </div>
             </div>
             <p className="text-xs text-[#6B5D57] dark:text-[#B6A9A2] leading-relaxed">
               {ta
-                ? 'கொள்முதல், FIFO சரக்கு, சமையல் குறிப்புகள், நிதி மற்றும் 4×6 காஷியர் பில்லிங் — பாதுகாப்பான சேவையக அங்கீகாரத்துடன்.'
-                : 'Integrated procurement, FIFO inventory costing, recipes & BOM, finance, and 4×6 cashier billing backed by server-verified authorization.'}
+                ? 'பில்லிங், கொள்முதல், சரக்கு, சமையல் குறிப்புகள் மற்றும் தினசரி நிதி — ஒரே பாதுகாப்பான தளத்தில்.'
+                : 'Billing, purchases, inventory, recipes and daily finance in one secure workspace.'}
             </p>
           </div>
         </div>
