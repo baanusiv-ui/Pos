@@ -99,7 +99,7 @@ export function OwnerAdmin({token,logout,module,navigate,previewReadOnly=false,c
     <button disabled={busy||previewReadOnly}>Add supplier</button><button type="reset" disabled={busy||previewReadOnly}>Cancel</button>
    </form>{stock.suppliers.map(s=><p key={s.id}>{s.name}</p>)}</>}
    {tab==='Settings'&&<>
-    <button type="button" disabled={!menu} onClick={()=>setMenuOpen(true)}>Billing Menu Configuration</button>
+    <button className="billing-menu-launch" type="button" disabled={!menu} onClick={()=>setMenuOpen(true)}>Billing Menu Configuration</button>
     {capabilities&&(
      <div className="ops-grid" style={{marginTop:12}}>
       <p>Purchase amendments: {capabilities.purchaseAmendmentEnabled?'Enabled':'Disabled'}</p>
