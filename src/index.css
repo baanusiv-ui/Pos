@@ -51,3 +51,80 @@
   background-image: radial-gradient(circle, rgba(217, 155, 38, 0.22) 1px, transparent 1px);
   background-size: 16px 16px;
 }
+
+
+/* Owner billing menu: modern dashboard does not mount the express cashier root.
+   Scope every rule to this dialog; do not change cashier or billing behaviour. */
+.owner-editor .xc-scrim:has(.xc-menu-preview) {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: 16px; background: rgba(25, 15, 13, .55);
+}
+.owner-editor .xc-dialog:has(.xc-menu-preview) {
+  box-sizing: border-box; width: min(920px, 100%); max-height: calc(100dvh - 32px);
+  overflow: auto; overscroll-behavior: contain; padding: 20px;
+  background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-hairline); border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0,0,0,.25); font-size: 14px; line-height: 1.5;
+}
+.owner-editor .xc-dialog:has(.xc-menu-preview) h2 { font-size: 24px; font-weight: 700; margin: 0 0 12px; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) p { margin: 8px 0; overflow-wrap: anywhere; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) label { font-weight: 600; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) > label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 16px 6px 0; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) button,
+.owner-editor .xc-dialog:has(.xc-menu-preview) select,
+.owner-editor .xc-dialog:has(.xc-menu-preview) input:not([type=checkbox]) {
+  min-height: 44px; box-sizing: border-box; max-width: 100%; font: inherit;
+  color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-hairline);
+  border-radius: 8px; padding: 8px 12px;
+}
+.owner-editor .xc-dialog:has(.xc-menu-preview) button { cursor: pointer; font-weight: 600; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) button:disabled { opacity: .5; cursor: not-allowed; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) :is(button, input, select):focus-visible,
+.owner-editor .billing-menu-launch:focus-visible { outline: 3px solid #d99b26; outline-offset: 2px; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) .xc-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0;
+}
+.owner-editor .xc-dialog:has(.xc-menu-preview) .xc-actions label { display: flex; gap: 8px; align-items: center; }
+.owner-editor .xc-menu-preview {
+  display: grid; gap: 6px; padding: 10px; margin: 10px 0;
+  border: 1px solid var(--border-hairline); border-radius: 10px; background: var(--bg-subtle);
+}
+.owner-editor .xc-menu-preview span {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 36px; min-width: 0; padding: 5px; overflow-wrap: anywhere; font-size: 12px;
+  color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 6px;
+}
+.owner-editor .xc-menu-preview span:empty { background: transparent; border-style: dashed; }
+.owner-editor .xc-menu-display-list {
+  display: grid; gap: 6px; max-height: min(35dvh, 320px); overflow: auto;
+  padding: 6px; margin: 10px 0; border: 1px solid var(--border-hairline); border-radius: 10px;
+}
+.owner-editor .xc-display-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px;
+  border: 1px solid var(--border-hairline); border-radius: 8px;
+}
+.owner-editor .xc-display-row label {
+  display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0;
+  overflow-wrap: anywhere; min-height: 44px; cursor: pointer;
+}
+.owner-editor .xc-display-row input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: #6b1d2f; }
+.owner-editor .xc-display-row input:not([type=checkbox]) { flex: 1 1 120px; min-width: 0; max-width: 180px; }
+.owner-editor .xc-display-row button { min-width: 44px; }
+.owner-editor .xc-dialog:has(.xc-menu-preview) [role=alert] { border-left: 3px solid #d99b26; padding: 8px; background: var(--bg-subtle); }
+.owner-editor .xc-dialog:has(.xc-menu-preview) .xc-actions:last-child {
+  position: sticky; bottom: -20px; justify-content: flex-end; padding: 12px 0;
+  margin-bottom: 0; background: var(--bg-surface); border-top: 1px solid var(--border-hairline);
+}
+.owner-editor .xc-dialog:has(.xc-menu-preview) .xc-actions:last-child button:last-child,
+.owner-editor .billing-menu-launch {
+  background: #6b1d2f; color: #fff; border: 1px solid #6b1d2f; border-radius: 8px;
+  min-height: 44px; padding: 10px 16px; font-weight: 700; cursor: pointer;
+}
+.owner-editor .billing-menu-launch:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 600px) {
+  .owner-editor .xc-scrim:has(.xc-menu-preview) { padding: 8px; }
+  .owner-editor .xc-dialog:has(.xc-menu-preview) { padding: 12px; max-height: calc(100dvh - 16px); }
+  .owner-editor .xc-dialog:has(.xc-menu-preview) .xc-actions:last-child { bottom: -12px; }
+  .owner-editor .xc-menu-preview { overflow-x: auto; grid-auto-rows: minmax(36px, auto); }
+  .owner-editor .xc-display-row input:not([type=checkbox]) { max-width: none; }
+}
