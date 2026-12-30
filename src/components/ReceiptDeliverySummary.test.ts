@@ -8,5 +8,9 @@ describe('WACRM-adapted read-only receipt summary contract',()=>{
   expect(validateReceiptSummary({...data,total:0})).toBe(false);
   expect(validateReceiptSummary({...data,counts:{...counts,read:-1}})).toBe(false);
   expect(validateReceiptSummary({...data,source:'MOCK'})).toBe(false);
+  expect(validateReceiptSummary({...data,orphaned:1})).toBe(false);
+  expect(validateReceiptSummary({...data,orphaned:1,reviewRequired:true})).toBe(true);
+  expect(validateReceiptSummary({...data,counts:{...counts,accepted:0,claimed_review:1}})).toBe(false);
+  expect(validateReceiptSummary({...data,counts:{...counts,accepted:0,claimed_review:1},reviewRequired:true})).toBe(true);
  });
 });

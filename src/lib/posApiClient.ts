@@ -166,6 +166,7 @@ export type OwnerAdminOp =
   | 'sheetPull'
   | 'recipeDraftSnapshot'
   | 'recipeCosting'
+  | 'receiptDeliverySummary'
   | 'receiptReadiness'
   | 'sendDemoReceipt'
   | 'purchaseAmendmentPreview'
