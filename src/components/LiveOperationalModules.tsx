@@ -1,3 +1,4 @@
+import {ReceiptDeliverySummary} from './ReceiptDeliverySummary';
 import {OwnerFinance} from '../plugins/finance/OwnerFinance';
 import {adminRequest} from '../plugins/express-cashier/OwnerAdmin';
 import {ExpiredWastePanel} from './ExpiredWastePanel';
@@ -1404,7 +1405,8 @@ export const LiveAdminIntegrationsView: React.FC = () => {
     { label: 'Preview Read-Only Policy', enabled: live.previewReadOnly, note: live.previewReadOnly ? 'Owner preview · Read only · No billing' : 'Active write checks enforced by server' },
     { label: 'Commercial Cash Release', enabled: live.cashEnabled, note: live.cashEnabled ? 'Enabled by server' : 'Disabled for current session' },
     { label: 'Purchase Amendments', enabled: !live.previewReadOnly && caps?.purchaseAmendmentEnabled === true, note: live.previewReadOnly ? 'Disabled in read-only preview' : caps?.purchaseAmendmentEnabled ? 'purchaseAmendmentPreview / Save' : 'Disabled by server policy' },
-    { label: 'WhatsApp Receipts (Meta)', enabled: live.receiptReadiness.data?.ready === true || caps?.metaReceiptsEnabled === true, note: live.receiptReadiness.data?.status || live.receiptReadiness.error || 'Unavailable' },
+    { label: 'WhatsApp Receipts Release', enabled: caps?.metaReceiptsEnabled === true && !live.previewReadOnly, note: caps?.metaReceiptsEnabled===true&&!live.previewReadOnly?'Enabled by server':'On hold — no automated sending' },
+    { label: 'WhatsApp Provider Readiness', enabled: live.receiptReadiness.data?.direct==='READY'||live.receiptReadiness.data?.fallback==='READY', note: live.receiptReadiness.data?('Direct: '+String(live.receiptReadiness.data.direct??'Not verified')+' · Fallback: '+String(live.receiptReadiness.data.fallback??'Not verified')):live.receiptReadiness.error||'Not verified' },
     { label: 'Website Menu Synchronization', enabled: caps?.websiteMenuSyncEnabled === true, note: caps?.websiteMenuSyncEnabled ? 'Triggered server-side on menu edit' : 'Unavailable' },
     { label: 'Loyalty Program API', enabled: false, note: 'Not exposed by current backend contract' },
     { label: 'Database Backup & Restore', enabled: false, note: 'Managed outside browser UI (no client restore endpoint)' },
@@ -1428,6 +1430,7 @@ export const LiveAdminIntegrationsView: React.FC = () => {
           </div>
         ))}
       </div>
+      <ReceiptDeliverySummary />
     </div>
   );
 };
