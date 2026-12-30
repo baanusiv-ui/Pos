@@ -4,6 +4,7 @@ import App from '../../src/App';
 import {BusinessOSProvider} from '../../src/store/BusinessOSContext';
 import {LiveBackendContext, type LiveBackendState} from '../../src/lib/liveBackendContext';
 import {LiveShiftOpening} from '../../src/components/LiveShiftOpening';
+import {ReceiptDeliverySummary,type Summary} from '../../src/components/ReceiptDeliverySummary';
 import {InventoryImport} from '../../src/plugins/express-cashier/InventoryImport';
 import '../../src/index.css';
 
@@ -18,10 +19,30 @@ const emptyLive = {
   token:async()=>null,refresh:async()=>{},logout:async()=>{},
 } satisfies Partial<LiveBackendState>;
 
-export function mount(mode:'dashboard'|'purchase'|'shift'|'shift-preview'){
+export function mount(mode:'dashboard'|'purchase'|'shift'|'shift-preview'|'receipt'){
   document.body.innerHTML='<div id="root"></div>';
   const root=createRoot(document.getElementById('root')!);
-  if(mode==='shift'||mode==='shift-preview'){
+  if(mode==='receipt'){
+    const calls:string[]=[];(window as any).receiptCalls=calls;
+    const caps={googleOnly:true,cashRelease:true,purchaseAmendmentEnabled:false,websiteMenuSyncEnabled:true,metaReceiptsEnabled:false,pbosExchangeEnabled:false};
+    const evidence:Summary={source:'POS_RECEIPT_LEDGER',dispatchEnabled:false,total:2,counts:{queued:0,claimed_review:1,accepted:1,sent:0,delivered:0,read:0,failed:0,rejected:0,suppressed:0,review:0},orphaned:0,reviewRequired:true};
+    const request:typeof import('../../src/lib/posApiClient').callCandidateOwnerAdmin<Summary>=async(_token,op,input,signal)=>{
+      calls.push(op);if(op!=='receiptDeliverySummary'||input!==undefined)throw Error('Fixture forbids receipt writes');
+      if(calls.length===1)return {status:200,body:{ok:true,result:evidence}};
+      if(calls.length===2)return {status:200,body:{ok:true,result:{...evidence,dispatchEnabled:true}}};
+      if(calls.length===3)return {status:200,body:{ok:true,result:{...evidence,reviewRequired:false}}};
+      await new Promise(resolve=>setTimeout(resolve,400));
+      (window as any).receiptAborted=signal?.aborted;
+      return {status:200,body:{ok:true,result:evidence}};
+    };
+    function ReceiptFixture(){
+      const [preview,setPreview]=React.useState(false);
+      const [expired,setExpired]=React.useState(false);
+      const live={...emptyLive,capabilities:caps,previewReadOnly:preview,sessionExpired:expired,token:async()=>'synthetic-token'} as LiveBackendState;
+      return <BusinessOSProvider externalSession={owner}><LiveBackendContext.Provider value={live}><button onClick={()=>setPreview(v=>!v)}>Toggle preview</button><button onClick={()=>setExpired(v=>!v)}>Toggle expiry</button><ReceiptDeliverySummary request={request}/></LiveBackendContext.Provider></BusinessOSProvider>;
+    }
+    root.render(<ReceiptFixture/>);
+  }else if(mode==='shift'||mode==='shift-preview'){
     const calls:any[]=[]; (window as any).shiftCalls=calls;
     let active:string|undefined;
     const live=({...emptyLive,previewReadOnly:mode==='shift-preview',canMutate:mode==='shift',cashEnabled:true,
