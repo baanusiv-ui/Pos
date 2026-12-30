@@ -128,3 +128,32 @@
   .owner-editor .xc-menu-preview { overflow-x: auto; grid-auto-rows: minmax(36px, auto); }
   .owner-editor .xc-display-row input:not([type=checkbox]) { max-width: none; }
 }
+
+/* Responsive owner purchase/ingredient form, scoped to InventoryImport only. */
+.pos-inventory-entry { min-width: 0; color: var(--text-primary); }
+.pos-inventory-entry .xc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 12px; }
+.pos-inventory-entry .pos-inventory-row {
+  border: 1px solid var(--border-hairline); border-radius: 12px; padding: 12px;
+  background: var(--bg-surface);
+}
+.pos-inventory-entry .pos-inventory-row legend { font-weight: 700; padding-inline: 6px; }
+.pos-inventory-entry .pos-inventory-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); gap: 12px;
+}
+.pos-inventory-entry label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
+.pos-inventory-entry :is(input, select, button) {
+  min-height: 44px; max-width: 100%; min-width: 0; box-sizing: border-box;
+  font: inherit; color: var(--text-primary); background: var(--bg-surface);
+  border: 1px solid var(--border-hairline); border-radius: 8px; padding: 8px 12px;
+}
+.pos-inventory-entry :is(input, select) { width: 100%; }
+.pos-inventory-entry button { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.pos-inventory-entry button:disabled { opacity: .55; cursor: not-allowed; }
+.pos-inventory-entry button.xc-primary { background: #6b1d2f; color: #fff; border-color: #6b1d2f; }
+.pos-inventory-entry :is(input,select,button):focus-visible { outline: 2px solid #d99b26; outline-offset: 2px; }
+.pos-inventory-entry .pos-inventory-draft-total {
+  margin-block: 12px; padding: 12px; background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline); border-radius: 10px; overflow-wrap: anywhere;
+}
+.pos-inventory-entry .pos-inventory-draft-total strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.pos-inventory-entry .pos-inventory-row > button { margin-top: 12px; }
