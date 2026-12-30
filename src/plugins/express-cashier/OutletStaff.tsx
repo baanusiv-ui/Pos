@@ -32,8 +32,8 @@ export function OutletStaff({command,admin=false,readOnly=false}:{admin?:boolean
    const fields=new FormData(e.currentTarget);
    void run('add',undefined,{name:String(fields.get('name')),email:String(fields.get('email')),role:String(fields.get('role'))});
   }}>
-   <label>Full name <input name="name" maxLength={100} required/></label>
-   <label>Work email <input name="email" type="email" maxLength={254} required/></label>
+   <label>Full name <input name="name" autoComplete="name" maxLength={100} required/></label>
+   <label>Work email <input name="email" autoComplete="email" autoCapitalize="none" type="email" maxLength={254} required/></label>
    <label>Role <select name="role">{Object.entries(roles).map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
    <button disabled={busy||readOnly}>Add Staff</button>
   </form>

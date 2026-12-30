@@ -157,3 +157,94 @@
 }
 .pos-inventory-entry .pos-inventory-draft-total strong { font-size: 16px; font-variant-numeric: tabular-nums; }
 .pos-inventory-entry .pos-inventory-row > button { margin-top: 12px; }
+
+/* Keep record screens and nested owner editors usable at narrow widths. */
+.pos-workspace :where(input:not([type=checkbox],[type=radio],[type=hidden]), select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.pos-workspace :is(button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1023px) {
+  .pos-workspace :where(button:not([hidden]), select, input:not([type=checkbox],[type=radio],[type=hidden])) {
+    min-height: 44px;
+  }
+  .pos-workspace :where(input, select, textarea) { font-size: 16px; }
+}
+.owner-editor {
+  font-size: 14px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  --field-border: color-mix(in srgb, var(--text-muted) 50%, var(--bg-surface));
+}
+.owner-editor > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.owner-editor :where(h2,h3) { font-weight: 700; line-height: 1.3; }
+.owner-editor h2 { font-size: 22px; }
+.owner-editor h3 { font-size: 17px; }
+.owner-editor :where(p:empty) { display: none; }
+.owner-editor :where(p:not(:empty)) { color: var(--text-muted); line-height: 1.6; }
+.owner-editor :where(section:not(.pos-inventory-entry),.xc-dialog:not(:has(.xc-menu-preview)),.supplier-entry) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  padding: clamp(14px,2vw,24px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+}
+.owner-editor :where(form,fieldset,.recipe-line):not(.pos-inventory-entry *) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr));
+  align-items: end;
+  gap: 14px;
+  min-width: 0;
+}
+.owner-editor :where(fieldset,.recipe-line,form > .xc-actions,form > p,fieldset > p) { grid-column: 1/-1; }
+.owner-editor .recipe-line {
+  padding: 12px;
+  background: var(--bg-subtle);
+  border-radius: 12px;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr));
+}
+.owner-editor :where(.xc-actions) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.owner-editor :where(.xc-actions > h2) { margin-right:auto; }
+.owner-editor :where(label) { display:grid; min-width:0; gap:6px; font-weight:600; }
+.owner-editor :where(label:has(input[type=checkbox])) { display:flex; align-items:center; min-height:44px; gap:9px; }
+.owner-editor :where(input[type=checkbox]) { width:19px; height:19px; accent-color:var(--primary); }
+.owner-editor :where(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea,button) {
+  min-height:44px;
+  max-width:100%;
+  min-width:0;
+  border:1px solid var(--field-border);
+  background:var(--bg-surface);
+  color:var(--text-primary);
+  padding:9px 12px;
+  border-radius:10px;
+}
+.owner-editor :where(label input:not([type=checkbox]),label select,textarea) { width:100%; font-weight:400; }
+.owner-editor :where(.xc-actions > input) { flex:1 1 220px; }
+.owner-editor :where(button) { font-weight:600; cursor:pointer; }
+.owner-editor :where(button:not(:disabled):hover) { border-color:var(--primary); box-shadow:0 1px 4px #0002; }
+.owner-editor :where(button[type=submit],form button:not([type]),button[aria-pressed=true]) {
+  background:var(--primary); color:white; border-color:var(--primary);
+}
+.owner-editor :where(:disabled) { opacity:.58; cursor:not-allowed; }
+.owner-editor .supplier-directory li { padding:12px 0; border-top:1px solid var(--border-hairline); }
+.owner-editor .supplier-directory input { width:min(100%,420px); }
+.owner-editor :where(th,td) { padding:10px; text-align:left; border-bottom:1px solid var(--border-hairline); }
+.pos-workspace .fin-embedded :where(form,label,.fin-tabs,select) { min-width:0; }
+.pos-workspace .fin-embedded .fin-tabs button { min-width:0; overflow-wrap:anywhere; }
+.dark .pos-workspace .fin-embedded,
+.dark .pos-workspace .fin-embedded :is(input,select,textarea,button:not(.on,[type=submit])) {
+  background:var(--bg-surface); color:var(--text-primary); border-color:var(--text-muted);
+}
+@media (max-width: 560px) {
+  .owner-editor .supplier-entry .xc-actions button { flex:1 1 auto; }
+  .owner-editor .recipe-line { grid-template-columns: minmax(0,1fr); }
+}

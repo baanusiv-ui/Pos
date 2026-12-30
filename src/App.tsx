@@ -780,7 +780,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+        <main className="pos-workspace min-w-0 flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           <React.Fragment key={JSON.stringify([sessionUser?.uid,sessionUser?.role,sessionUser?.branchId,selectedBranchId,Boolean(liveBackend)])}>{renderActiveModule(activeModule, sessionUser?.role, salesFocus, Boolean(liveBackend))}</React.Fragment>
         </main>
       </div>
