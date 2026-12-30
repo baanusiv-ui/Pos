@@ -1,3 +1,5 @@
+import { ledgerView, type LedgerScope } from '../services/ledgerView';
+import { canAccessModule } from '../utils/rbac';
 import {LiveShiftOpening} from './LiveShiftOpening';
 import {ReceiptDeliverySummary} from './ReceiptDeliverySummary';
 import {OwnerFinance} from '../plugins/finance/OwnerFinance';
@@ -42,7 +44,7 @@ import { istDateKey } from '../utils/navigation';
 import { previewPurchaseAmendment, savePurchaseAmendment } from '../lib/posApiClient';
 import { labelModule } from '../i18n/translations';
 import type { ModuleId } from '../types/domain';
-import { isReversed, PAYMENT_METHODS, TYPE_LABELS } from '../services/ownerFinanceModel';
+import { PAYMENT_METHODS, TYPE_LABELS } from '../services/ownerFinanceModel';
 
 const fmtTime = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : '—';
@@ -422,7 +424,7 @@ export const LiveDashboardView: React.FC = () => {
       <div className="space-y-3">
         <h2 className="font-display text-lg font-bold">{ta ? 'விரைவு செயல்கள்' : 'Quick actions'}</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {quickLinks.map(id => (
+          {quickLinks.filter(id => canAccessModule(live.role, id)).map(id => (
             <button
               key={id}
               type="button"
@@ -1133,7 +1135,7 @@ export const LiveSuppliersView: React.FC = () => {
   );
 };
 
-export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'INVESTMENT' | 'EXPENSE' | 'PETTY_CASH' }> = ({
+export const LiveFinanceView: React.FC<{ title?: string; filterType?: LedgerScope }> = ({
   title = 'Finance & Cash Flow',
   filterType = 'ALL',
 }) => {
@@ -1157,35 +1159,27 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
   const rows = live.financeRows.data ?? [];
   const cf = live.cashFlow;
   const fs = live.financeSummary;
-  const reversedIds = isReversed(rows);
+  const { matches, reversed: reversedIds, capital, spending } = ledgerView(rows, filterType, query);
   const seqById = new Map(rows.map(r => [r.id, r.seq]));
-  const filtered = rows.filter(r => {
-    const okType =
-      filterType === 'ALL' ||
-      (filterType === 'INVESTMENT' && r.direction === 'IN') ||
-      (filterType === 'EXPENSE' && r.direction === 'OUT') ||
-      (filterType === 'PETTY_CASH' && r.entryType === 'PETTY_CASH');
-    const isGone = r.kind === 'REVERSAL' || reversedIds.has(r.id);
-    const okStatus =
-      statusFilter === 'ALL' || (statusFilter === 'ACTIVE' ? !isGone : isGone);
-    const q = query.trim().toLowerCase();
-    const okQ =
-      !q ||
-      r.payee.toLowerCase().includes(q) ||
-      r.description.toLowerCase().includes(q) ||
-      r.category.toLowerCase().includes(q) ||
-      r.reason.toLowerCase().includes(q);
-    return okType && okStatus && okQ;
+  const filtered = matches.filter(r => {
+    const reversed = r.kind === 'REVERSAL' || reversedIds.has(r.id);
+    return statusFilter === 'ALL' || (statusFilter === 'REVERSED' ? reversed : !reversed);
   });
 
   return (
     <div className="space-y-5">
-      <PageHeader title={title} subtitle="Authoritative Supabase owner finance ledger with signed reversal audit trail" onRefresh={() => void live.refresh()} loading={live.loading}
+      <PageHeader title={title} subtitle="Full ledger includes pre-opening expenses. Reversed entries are excluded from active totals." onRefresh={() => void live.refresh()} loading={live.loading}
         action={canAdd?<button type="button" onClick={()=>setAdding(true)} className="inline-flex min-h-11 items-center px-4 py-2 rounded-lg bg-[#6B1D2F] text-white font-semibold">+ Add entry</button>:undefined}/>
       {live.previewReadOnly&&<p role="status" className="rounded-lg border border-amber-300 p-3 text-sm">This preview is read-only. <a className="underline font-semibold" href="https://pos.96degree.co.in">Open production POS</a> to add entries.</p>}
       {!live.previewReadOnly&&live.role==='OWNER'&&!canAdd&&<p role="status" className="rounded-lg border border-amber-300 p-3 text-sm">Owner entry access is unavailable. Sign in again with your authorized Google account.</p>}
       <ResourceBoundary state={live.financeRows} title="finance ledger" onRetry={() => void live.refresh()}>
-        {cf && (
+        {filterType !== 'ALL' && statusFilter !== 'REVERSED' && (
+          <div className="flex flex-wrap gap-4 rounded-xl border border-[#E6DDD0] p-4 text-sm">
+            {filterType === 'INVESTMENT' && <span>Owner contributions <strong>{formatINR(capital)}</strong></span>}
+            <span>{filterType === 'INVESTMENT' ? 'Asset purchases' : 'Active spending'} <strong>{formatINR(spending)}</strong></span>
+          </div>
+        )}
+        {filterType === 'ALL' && cf && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               ['Capital', cf.capitalPaise],
@@ -1203,7 +1197,7 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
             ))}
           </div>
         )}
-        {fs && (
+        {filterType === 'ALL' && fs && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {PAYMENT_METHODS.map(m => {
               const bal = fs.byMethod[m];
@@ -1239,7 +1233,7 @@ export const LiveFinanceView: React.FC<{ title?: string; filterType?: 'ALL' | 'I
                   : 'bg-white dark:bg-[#1D1716] border-[#E6DDD0] dark:border-[#2E2422]'
               }`}
             >
-              {st === 'ALL' ? `All (${rows.length})` : st === 'ACTIVE' ? 'Active' : 'Reversed / Reversals'}
+              {st === 'ALL' ? `All (${matches.length})` : st === 'ACTIVE' ? 'Active' : 'Reversed / Reversals'}
             </button>
           ))}
         </div>

@@ -15,3 +15,8 @@ Use F2 to select search. Enter adds a unique visible result or a unique exact SK
 
 ## Owner workspace entry
 Use the shared workspace styles for keyboard focus and mobile touch targets. Owner editors use labelled fields and grouped actions. Numeric fields request whole-number or decimal keyboards according to their units. Supplier filtering is local to the displayed records. Cancel resets the supplier draft without posting a change.
+
+## Live finance navigation
+Finance & Accounting is the complete ledger. Bank Reconciliation and Ecosystem Integration Hub are legacy shortcuts to Finance & Accounting and System Admin respectively. No statement matching is implied. Dashboard links follow role permissions.
+
+Daily Expenses and Petty Cash show their respective entry types excluding capital expenditure. Investments & Assets distinguishes owner contributions from asset purchases using the ledger category rules. Non-capital pre-opening expenses remain available in the full ledger. Scoped totals use matching active entries and exclude reversals even when a search hides the offset. Full ledger balances remain global.

@@ -1,3 +1,4 @@
+import { liveDestination } from './utils/navigation';
 import { OwnerAdmin } from './plugins/express-cashier/OwnerAdmin';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -206,7 +207,7 @@ function renderLiveModule(activeModule: ModuleId, role?: UserRole): React.ReactN
     case 'petty_cash':
       return <LiveFinanceView key="petty_cash" title="Petty Cash" filterType="PETTY_CASH" />;
     case 'investment_assets':
-      return <LiveFinanceView key="investment_assets" title="Capital Investments" filterType="INVESTMENT" />;
+      return <LiveFinanceView key="investment_assets" title="Investments & Assets" filterType="INVESTMENT" />;
     case 'finance_accounting':
     case 'bank_reconciliation':
       return <LiveFinanceView key={activeModule} />;
@@ -324,8 +325,7 @@ export default function App() {
   } = useBusinessOS();
   const liveBackend = useLiveBackend();
 
-  // The live backend serves both legacy destinations from one settings screen.
-  const mergeAdmin = Boolean(liveBackend && sessionUser && navigationAllowed(sessionUser.role, 'system_admin'));
+  const destination = liveBackend ? liveDestination : (id: ModuleId) => id;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [salesFocus, setSalesFocus] = useState<{ billId?: string; online?: boolean; revision: number }>({ revision: 0 });
@@ -335,7 +335,7 @@ export default function App() {
       const saved = localStorage.getItem('paanagam_pinned_modules');
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed)) return [...new Set(parsed.filter((id): id is ModuleId => typeof id === 'string' && NAVIGABLE_MODULES.has(id as ModuleId) && id !== 'orders_kitchen').map(id => liveBackend && id === 'integration_control' ? 'system_admin' : id))].slice(0, 6);
+        if (Array.isArray(parsed)) return [...new Set(parsed.filter((id): id is ModuleId => typeof id === 'string' && NAVIGABLE_MODULES.has(id as ModuleId) && id !== 'orders_kitchen').map(destination))].slice(0, 6);
       }
     } catch {
       // ignore
@@ -353,8 +353,8 @@ export default function App() {
 
   // Ensure activeModule is authorized for the current user role and not excluded
   useEffect(() => {
-    if (mergeAdmin && activeModule === 'integration_control') {
-      setActiveModule('system_admin');
+    if (liveBackend && sessionUser && liveDestination(activeModule) !== activeModule && navigationAllowed(sessionUser.role, liveDestination(activeModule))) {
+      setActiveModule(liveDestination(activeModule));
       return;
     }
     if (sessionUser && (!navigationAllowed(sessionUser.role, activeModule) || (liveBackend && EXCLUDED_NAV_MODULES.has(activeModule)))) {
@@ -365,7 +365,7 @@ export default function App() {
         setActiveModule('executive_dashboard');
       }
     }
-  }, [sessionUser, activeModule, setActiveModule, liveBackend, mergeAdmin]);
+  }, [sessionUser, activeModule, setActiveModule, liveBackend]);
 
   const togglePinModule = (modId: ModuleId) => {
     setPinnedModules((prev) => {
@@ -387,13 +387,17 @@ export default function App() {
     return NAV_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((m) => {
-        if (EXCLUDED_NAV_MODULES.has(m) || (mergeAdmin && m === 'integration_control')) return false;
+        if (EXCLUDED_NAV_MODULES.has(m) || (liveBackend && liveDestination(m) !== m)) return false;
         if (!navigationAllowed(sessionUser.role, m)) return false;
         if (!q) return true;
         return (
           labelModule(m, 'en').toLowerCase().includes(q) ||
           labelModule(m, 'ta').toLowerCase().includes(q) ||
-          (mergeAdmin && m === 'system_admin' && (
+          (liveBackend && m === 'finance_accounting' && (
+            labelModule('bank_reconciliation', 'en').toLowerCase().includes(q) ||
+            labelModule('bank_reconciliation', 'ta').includes(q)
+          )) ||
+          (liveBackend && m === 'system_admin' && (
             labelModule('integration_control', 'en').toLowerCase().includes(q) ||
             labelModule('integration_control', 'ta').includes(q) ||
             'integrations'.includes(q)
@@ -401,7 +405,7 @@ export default function App() {
         );
       }),
     })).filter((g) => g.items.length > 0);
-  }, [sessionUser, globalQuery, mergeAdmin]);
+  }, [sessionUser, globalQuery, liveBackend]);
 
   // Global cross-entity search results (disabled in live backend mode to avoid searching local seed data)
   const globalDataMatches = useMemo(() => {
@@ -472,9 +476,7 @@ export default function App() {
   const visiblePinned = pinnedModules.filter(
     (m) => !EXCLUDED_NAV_MODULES.has(m) && navigationAllowed(sessionUser.role, m)
   );
-  const quickModules = [...new Set(quickForRole(sessionUser.role).map(
-    id => mergeAdmin && id === 'integration_control' ? 'system_admin' : id
-  ))].filter(
+  const quickModules = [...new Set(quickForRole(sessionUser.role).map(destination))].filter(
     (m) => !EXCLUDED_NAV_MODULES.has(m)
   );
 
@@ -588,7 +590,7 @@ export default function App() {
           if (group.items.length === 1) {
             const id = group.items[0];
             const Icon = MODULE_ICONS[id] || Cpu;
-            return <button key={group.id} type="button" aria-current={activeModule === id ? 'page' : undefined} onClick={() => { setActiveModule(id); setMobileNavOpen(false); }} className={`w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium text-left ${activeModule === id ? 'bg-[#6B1D2F] text-white' : 'hover:bg-[#FAF6F0] dark:hover:bg-[#261E1D]'}`}><Icon className="w-4 h-4 shrink-0"/><span className="truncate">{mergeAdmin && id === 'system_admin' ? labelModule(id, language) : language === 'ta' ? group.ta : group.en}</span></button>;
+            return <button key={group.id} type="button" aria-current={activeModule === id ? 'page' : undefined} onClick={() => { setActiveModule(id); setMobileNavOpen(false); }} className={`w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium text-left ${activeModule === id ? 'bg-[#6B1D2F] text-white' : 'hover:bg-[#FAF6F0] dark:hover:bg-[#261E1D]'}`}><Icon className="w-4 h-4 shrink-0"/><span className="truncate">{globalQuery.trim() || (liveBackend && id === 'system_admin') ? labelModule(id, language) : language === 'ta' ? group.ta : group.en}</span></button>;
           }
           const isSearching = globalQuery.trim().length > 0;
           const isOpen = isSearching || expandedGroupId === group.id;

@@ -57,3 +57,10 @@ export function visibleHeldBills(rows:HeldBill[],role:UserRole,userBranchId:stri
  if(!uid||!branch||branch==='ALL'||!canAccessModule(role,'pos_billing'))return [];
  return rows.filter(h=>h.branchId===branch&&h.createdByUid===uid);
 }
+
+/** Live navigation aliases only. The offline modules retain their own workflows. */
+export function liveDestination(id: ModuleId): ModuleId {
+  if (id === 'bank_reconciliation') return 'finance_accounting';
+  if (id === 'integration_control') return 'system_admin';
+  return id;
+}
