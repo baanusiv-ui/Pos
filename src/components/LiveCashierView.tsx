@@ -1,3 +1,4 @@
+import { parseQuantity } from './billingEntry';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
@@ -56,6 +57,7 @@ export const LiveCashierView: React.FC = () => {
   const { language, sessionUser } = useBusinessOS();
   const ta = language === 'ta';
 
+  const billRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
@@ -120,6 +122,8 @@ export const LiveCashierView: React.FC = () => {
         !q ||
         product.name.toLowerCase().includes(q) ||
         (product.sku || '').toLowerCase().includes(q) ||
+        (product.tamilName || '').toLowerCase().includes(q) ||
+        (product.barcode || '').toLowerCase().includes(q) ||
         code.includes(q);
       return catOk && qOk;
     });
@@ -386,6 +390,14 @@ export const LiveCashierView: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (e.key === 'F2' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        setShowKeypad(false);
+        setNumpad(createNumpadState());
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const handled =
@@ -434,7 +446,7 @@ export const LiveCashierView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
       {/* Compact Shift & Policy Status Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] px-3.5 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-3">
@@ -495,9 +507,9 @@ export const LiveCashierView: React.FC = () => {
       )}
 
       {/* Main 1024x768 Landscape 4:3 Cashier Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(360px,36%)] gap-3.5 items-start">
         {/* Left: Search + Categories + Configurable 4x6 (24-slot) Product Grid */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-2.5">
+        <div className="min-w-0 space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[180px]">
               <Search className="w-3.5 h-3.5 text-[#6B5D57] absolute left-2.5 top-2.5" />
@@ -505,8 +517,26 @@ export const LiveCashierView: React.FC = () => {
                 ref={searchInputRef}
                 type="search"
                 value={search}
+                enterKeyHint="go"
+                onKeyDown={event => {
+                  if (event.key === 'Escape') setSearch('');
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat || busy) return;
+                  event.preventDefault();
+                  const query = search.trim().toLowerCase();
+                  if (!query) return;
+                  const matches = visibleSlots.filter(({ product, code }) =>
+                    product && [product.sku, product.barcode, code, String(Number(code))]
+                      .some(value => value?.toLowerCase() === query)
+                  );
+                  const item = matches.length === 1 ? matches[0] :
+                    visibleSlots.length === 1 ? visibleSlots[0] : undefined;
+                  if (!item?.product) return;
+                  addProduct(item.product, item.code);
+                  setSearch('');
+                }}
+                onFocus={() => setNumpad(createNumpadState())}
                 onChange={e => setSearch(e.target.value)}
-                placeholder={ta ? 'மெனு பொருள் அல்லது எண் தேடு…' : 'Search product, SKU, or slot #…'}
+                placeholder={ta ? 'மெனு பொருள் அல்லது எண் தேடு…' : 'F2 · Name, SKU, barcode or slot #'}
                 aria-label="Search billing menu"
                 className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pl-8 pr-2.5 py-2 text-xs"
               />
@@ -531,7 +561,7 @@ export const LiveCashierView: React.FC = () => {
 
           <div
             data-testid="cashier-4x6-grid"
-            className={`grid grid-cols-3 sm:grid-cols-4 gap-2 ${
+            className={`grid grid-cols-2 min-[380px]:grid-cols-3 sm:grid-cols-4 lg:max-xl:!grid-cols-3 gap-2 ${
               ({
                 3: 'md:grid-cols-3',
                 4: 'md:grid-cols-4',
@@ -548,7 +578,7 @@ export const LiveCashierView: React.FC = () => {
                   key={product.id}
                   type="button"
                   onClick={() => addProduct(product, code)}
-                  className="min-h-[84px] rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-2.5 text-left flex flex-col justify-between hover:border-[#6B1D2F] dark:hover:border-[#EAB344] active:scale-[0.98] transition shadow-xs"
+                  className="min-w-0 min-h-[84px] rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-2.5 text-left flex flex-col justify-between hover:border-[#6B1D2F] dark:hover:border-[#EAB344] active:scale-[0.98] transition shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-1">
                     <span className="font-mono-tabular text-[10px] font-bold text-[#6B5D57] dark:text-[#B6A9A2]">
@@ -581,7 +611,7 @@ export const LiveCashierView: React.FC = () => {
         </div>
 
         {/* Right: Sticky 4:3 Landscape Checkout Panel with Permanently Visible Payment Footer */}
-        <div className="relative lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.25rem)] rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-2.5">
+        <div ref={billRef} className="relative scroll-mt-20 lg:overflow-y-auto min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.25rem)] rounded-2xl border border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] p-3.5 shadow-sm flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2 border-b border-[#E6DDD0] dark:border-[#2E2422] pb-2">
             <div className="flex items-center gap-1.5">
               <ShoppingBag className="w-4 h-4 text-[#6B1D2F] dark:text-[#EAB344]" />
@@ -673,7 +703,7 @@ export const LiveCashierView: React.FC = () => {
                         layout: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
                       }}
                       onClick={() => setSelectedLineId(line.product.id)}
-                      className={`w-full py-2 px-1 flex items-center justify-between gap-2 bg-white dark:bg-[#1D1716] cursor-pointer rounded ${
+                      className={`w-full py-2 px-1 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1D1716] cursor-pointer rounded ${
                         selectedLineId === line.product.id ? 'bg-[#FAF6F0] dark:bg-[#261E1D]' : ''
                       }`}
                     >
@@ -683,7 +713,7 @@ export const LiveCashierView: React.FC = () => {
                           #{line.code} · {formatINR(line.unitPricePaise)}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1 ml-auto shrink-0">
                         <button
                           type="button"
                           onClick={e => {
@@ -691,19 +721,33 @@ export const LiveCashierView: React.FC = () => {
                             updateLineQty(line.product.id, -1);
                           }}
                           aria-label={`Decrease quantity for ${line.product.name}`}
-                          className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
+                          className="w-11 h-11 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <motion.span
+                        <input
                           key={line.qty}
-                          initial={{ scale: 1.25, opacity: 0.7 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ duration: 0.16 }}
-                          className="w-6 text-center font-mono-tabular text-xs font-bold inline-block"
-                        >
-                          {line.qty}
-                        </motion.span>
+                          aria-label={`Quantity for ${line.product.name}`}
+                          inputMode="numeric"
+                          defaultValue={line.qty}
+                          className="w-12 h-11 rounded-lg border bg-transparent text-center font-semibold"
+                          onFocus={event => {
+                            setSelectedLineId(line.product.id);
+                            event.currentTarget.select();
+                          }}
+                          onKeyDown={event => {
+                            if (event.key === 'Escape') event.currentTarget.value = String(line.qty);
+                            if (event.key === 'Enter' || event.key === 'Escape') {
+                              event.preventDefault();
+                              event.currentTarget.blur();
+                            }
+                          }}
+                          onBlur={event => {
+                            const qty = parseQuantity(event.currentTarget.value);
+                            event.currentTarget.value = String(qty && qty <= 999 ? qty : line.qty);
+                            if (qty && qty <= 999 && qty !== line.qty) setLineQtyExact(line.product.id, qty);
+                          }}
+                        />
                         <button
                           type="button"
                           onClick={e => {
@@ -711,7 +755,7 @@ export const LiveCashierView: React.FC = () => {
                             updateLineQty(line.product.id, 1);
                           }}
                           aria-label={`Increase quantity for ${line.product.name}`}
-                          className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
+                          className="w-11 h-11 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -732,7 +776,7 @@ export const LiveCashierView: React.FC = () => {
               role="dialog"
               aria-label="Numeric keypad popup"
               data-testid="cashier-keypad-popup"
-              className="fixed sm:absolute right-3 sm:right-2 bottom-[148px] sm:bottom-[142px] z-30 w-[236px] rounded-xl border border-[#6B1D2F]/30 dark:border-[#EAB344]/40 bg-[#FAF6F0] dark:bg-[#261E1D] p-2.5 shadow-xl space-y-1.5"
+              className="fixed lg:absolute right-3 lg:right-2 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-[142px] z-30 w-[236px] rounded-xl border border-[#6B1D2F]/30 dark:border-[#EAB344]/40 bg-[#FAF6F0] dark:bg-[#261E1D] p-2.5 shadow-xl space-y-1.5"
             >
               <div className="flex items-center justify-between text-[11px] px-1">
                 <span className="font-semibold text-[#6B5D57] dark:text-[#B6A9A2]">
@@ -814,7 +858,7 @@ export const LiveCashierView: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleHoldCart()}
@@ -844,11 +888,19 @@ export const LiveCashierView: React.FC = () => {
               >
                 <Trash2 className="w-4 h-4" />
               </button>
+              <div className="fixed bottom-0 inset-x-0 z-20 flex items-center gap-2 border-t bg-white dark:bg-[#1D1716] p-2 pb-[calc(.5rem+env(safe-area-inset-bottom))] lg:contents">
+                <button
+                  type="button"
+                  className="lg:hidden min-h-11 px-3 rounded-xl border font-semibold text-sm"
+                  onClick={() => billRef.current?.scrollIntoView({ block: 'start' })}
+                >
+                  {ta ? 'பில்' : 'Review'} ({totalItems})
+                </button>
               <button
                 type="button"
                 disabled={readOnly || !isShiftOpen || lines.length === 0 || busy || pendingCash}
                 onClick={() => void handleCheckout()}
-                className="min-h-[42px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+                className="min-h-[44px] lg:min-w-[130px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
               >
                 {paymentMode === 'CASH' ? <Banknote className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
                 {readOnly
@@ -857,8 +909,9 @@ export const LiveCashierView: React.FC = () => {
                     ? (shiftKnown ? 'Open shift first' : 'Check shift')
                     : busy
                       ? 'Submitting…'
-                      : `Collect ${formatINR(totalPaise)}`}
+                      : `Collect cash ${formatINR(totalPaise)}`}
               </button>
+              </div>
             </div>
           </div>
         </div>

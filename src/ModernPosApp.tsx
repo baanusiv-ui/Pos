@@ -564,6 +564,26 @@ function GoogleOwnerApp({
 
       {state === 'error' &&
         (() => {
+          if (reason === 'ORIGIN_DENIED' && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+            return (
+              <div className="space-y-3 py-2">
+                <p className="text-sm">
+                  {ta
+                    ? 'Google உள்நுழைவுக்கு அங்கீகரிக்கப்பட்ட POS தளத்தைத் திறக்கவும். இந்த உள்ளூர் முன்னோட்டம் தனியாக இருக்கும்.'
+                    : 'Google sign-in is available on the approved POS site. Your local preview will stay open in this tab.'}
+                </p>
+                <a
+                  href={APPROVED_POS_ORIGINS[0]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#6B1D2F] px-4 py-2 text-sm font-semibold text-white"
+                >
+                  {ta ? 'pos.96degree.co.in தளத்தில் தொடர்க' : 'Continue on pos.96degree.co.in'}
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              </div>
+            );
+          }
           const info = describeGoogleOwnerError(reason, ta);
           return (
             <div

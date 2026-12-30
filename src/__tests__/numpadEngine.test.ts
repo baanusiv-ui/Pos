@@ -67,3 +67,13 @@ describe('Express Cashier numeric-only keypad engine', () => {
     expect(second.action.type).toBe('NONE');
   });
 });
+
+it('confirms a single slot without duplicating two-digit entries', () => {
+  const one = handleNumpadKey(createNumpadState(), '1', 'Digit1', 1000);
+  const result = handleNumpadKey(one.state, 'Enter', 'Enter', 1300);
+  expect(result.action).toEqual({ type: 'PRODUCT_CODE', code: '01' });
+  expect(result.state.buffer).toBe('');
+  const two = handleNumpadKey(one.state, '2', 'Digit2', 1500);
+  expect(two.action).toEqual({ type: 'PRODUCT_CODE', code: '12' });
+  expect(handleNumpadKey(two.state, 'Enter', 'Enter', 1800).action.type).toBe('ENTER_CONFIRM');
+});

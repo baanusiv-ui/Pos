@@ -121,6 +121,10 @@ export function handleNumpadKey(
   if (key === '/') return { state: { ...state, buffer: '' }, action: { type: 'HOLD' } };
   if (key === '.') return { state: { ...state, mode: 'AMOUNT', buffer: '' }, action: { type: 'NONE' } };
   if (key === 'Enter') {
+    if (/^[1-9]$/.test(state.buffer)) {
+      return { state: { ...state, buffer: '', lastEnterAt: nowMs },
+        action: { type: 'PRODUCT_CODE', code: state.buffer.padStart(2, '0') } };
+    }
     return { state: { ...state, lastEnterAt: nowMs, buffer: '' }, action: { type: 'ENTER_CONFIRM' } };
   }
 

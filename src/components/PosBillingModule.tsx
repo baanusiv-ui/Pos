@@ -1,3 +1,4 @@
+import { entryMatch, parseQuantity } from './billingEntry';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import QRCode from 'qrcode';
@@ -97,6 +98,17 @@ export const PosBillingModule: React.FC = () => {
   const activeBranch = branches.find((b) => b.id === branchId) || branches[0];
   const isShiftOpen = Boolean(branchId && branchId!=='ALL' && activeShift && activeShift.branchId===branchId && activeShift.status === 'OPEN');
 
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key !== 'F2' || document.querySelector('.fixed.inset-0, dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    };
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [catalogMode, setCatalogMode] = useState<'ALL' | 'FAVORITES' | 'RECENT'>('ALL');
@@ -302,7 +314,7 @@ export const PosBillingModule: React.FC = () => {
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.tamilName.toLowerCase().includes(q) ||
-        p.barcode.includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q);
       return catMatch && qMatch;
     });
@@ -753,6 +765,17 @@ export const PosBillingModule: React.FC = () => {
           <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5D57]" />
             <input
+              ref={searchInput}
+              aria-label="Search menu (F2)"
+              enterKeyHint="go"
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat || submitting) return;
+                event.preventDefault();
+                const product = entryMatch(filteredProducts, search);
+                if (!product) return;
+                handleProductTap(product);
+                setSearch('');
+              }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
@@ -955,7 +978,7 @@ export const PosBillingModule: React.FC = () => {
       {/* Right: Bill Builder */}
       <div
         id="pos-bill-builder"
-        className="lg:col-span-5 rounded-xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] p-5 flex flex-col justify-between space-y-4"
+        className="lg:col-span-5 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto rounded-xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] p-5 flex flex-col justify-between space-y-4"
       >
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -1063,7 +1086,7 @@ export const PosBillingModule: React.FC = () => {
                           ease: [0.22, 1, 0.36, 1],
                           layout: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
                         }}
-                        className="w-full py-2.5 flex items-center justify-between gap-2 bg-white dark:bg-[#1D1716]"
+                        className="w-full py-2.5 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1D1716]"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -1108,29 +1131,40 @@ export const PosBillingModule: React.FC = () => {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0 ml-auto">
                           <button
                             type="button"
                             onClick={() => updateQty(idx, -1)}
                             aria-label={`Decrease quantity for ${line.product.name}`}
-                            className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
+                            className="w-11 h-11 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <motion.span
+                          <input
                             key={line.qty}
-                            initial={{ scale: 1.25, opacity: 0.7 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                            className="w-6 text-center font-mono-tabular text-sm font-semibold inline-block"
-                          >
-                            {line.qty}
-                          </motion.span>
+                            aria-label={`Quantity for ${line.product.name}`}
+                            inputMode="numeric"
+                            defaultValue={line.qty}
+                            className="w-12 h-11 rounded-lg border text-center bg-transparent font-mono-tabular font-semibold"
+                            onFocus={event => event.currentTarget.select()}
+                            onKeyDown={event => {
+                              if (event.key === 'Escape') event.currentTarget.value = String(line.qty);
+                              if (event.key === 'Escape' || event.key === 'Enter') {
+                                event.preventDefault();
+                                event.currentTarget.blur();
+                              }
+                            }}
+                            onBlur={event => {
+                              const qty = parseQuantity(event.currentTarget.value) ?? line.qty;
+                              event.currentTarget.value = String(qty);
+                              if (qty !== line.qty) updateQty(idx, qty - line.qty);
+                            }}
+                          />
                           <button
                             type="button"
                             onClick={() => updateQty(idx, 1)}
                             aria-label={`Increase quantity for ${line.product.name}`}
-                            className="w-7 h-7 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
+                            className="w-11 h-11 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] flex items-center justify-center active:scale-95 transition-transform"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -1937,8 +1971,8 @@ export const PosBillingModule: React.FC = () => {
 
       {/* Mobile Sticky Cart Summary Bar */}
       {lines.length > 0 && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1D1716] text-white border-t border-[#D99B26]/40 px-4 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#1D1716] text-white border-t border-[#D99B26]/40 px-2 py-2.5 flex flex-wrap items-center justify-between gap-1">
+          <div className="flex items-center gap-1">
             <ShoppingBag className="w-5 h-5 text-[#EAB344]" />
             <div>
               <p className="text-xs font-semibold">
@@ -1973,7 +2007,7 @@ export const PosBillingModule: React.FC = () => {
               }`}
             >
               <Banknote className="w-4 h-4" />
-              {!isShiftOpen ? 'Open Shift' : 'Quick Pay'}
+              {!isShiftOpen ? 'Open Shift' : 'Cash & Print'}
             </button>
             <button
               type="button"
