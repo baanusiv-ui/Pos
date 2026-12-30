@@ -1,3 +1,4 @@
+import {LiveShiftOpening} from './LiveShiftOpening';
 import {ReceiptDeliverySummary} from './ReceiptDeliverySummary';
 import {OwnerFinance} from '../plugins/finance/OwnerFinance';
 import {adminRequest} from '../plugins/express-cashier/OwnerAdmin';
@@ -450,6 +451,7 @@ export const LiveShiftView: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader title="Shifts & Active Register" subtitle="Authoritative shift state and blind-close history" onRefresh={() => void live.refresh()} loading={live.loading} />
+      <LiveShiftOpening />
       <ResourceBoundary state={live.workspace} title="register workspace" onRetry={() => void live.refresh()}>
         {ws && (
           <>
