@@ -33,5 +33,27 @@ try {
   await page.getByText('Draft subtotal (completed amounts only) · ₹97.50',{exact:true}).waitFor();
   assert.ok((await page.getByLabel('quantity',{exact:true}).first().boundingBox()).height>=44);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  console.log('Verified frontend navigation, dashboard and purchase draft at 1024×768 and 375px; no production requests or postings.');
+  await mount('shift-preview');
+  assert.equal(await page.getByRole('region',{name:'Shift opening'}).count(),0);
+  await mount('shift');
+  await page.getByRole('button',{name:'Check register readiness'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.shiftCalls),[]);
+  await page.getByRole('button',{name:'Check register readiness'}).click();
+  await page.getByLabel('Opening cash (₹)').fill('1000.50');
+  await page.getByLabel('Opening petty cash (₹)').fill('0');
+  const confirm=page.getByRole('button',{name:'Confirm start shift'});
+  assert.equal(await confirm.isEnabled(),false);
+  await page.getByLabel('I counted both actual amounts.').check();
+  await confirm.click();
+  await page.getByText(/Opening outcome unverified/).waitFor();
+  await page.getByRole('button',{name:'Check register readiness'}).click();
+  await page.getByRole('button',{name:'Retry original opening'}).click();
+  await page.getByText('Original shift confirmed.').waitFor();
+  const calls=await page.evaluate(()=>window.shiftCalls);
+  const attempts=calls.filter(c=>c.op==='open');
+  assert.equal(attempts.length,2);
+  assert.deepEqual(attempts[0].input,attempts[1].input);
+  assert.equal(attempts[0].input.cash,100050);
+  assert.equal(attempts[0].input.petty,0);
+  console.log('Verified frontend navigation, dashboard, purchase draft and explicit shift opening at desktop and mobile; all opening requests synthetic.');
 }finally{await browser.close()}

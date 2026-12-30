@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useLiveBackend } from '../lib/liveBackendContext';
+import {LiveShiftOpening} from './LiveShiftOpening';
 import { useBusinessOS } from '../store/BusinessOSContext';
 import { formatINR } from '../utils/formatters';
 import {
@@ -83,6 +84,7 @@ export const LiveCashierView: React.FC = () => {
   const totalSlots = gridRows * gridCols;
   const activeShift = live?.workspace.data?.active;
   const isShiftOpen = Boolean(activeShift?.id);
+  const shiftKnown = live?.workspace.status === 'ready' && Boolean(live.workspace.data);
 
   const products = useMemo(
     () => displayedProducts(rawProducts, menuDisplay),
@@ -446,7 +448,7 @@ export const LiveCashierView: React.FC = () => {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {ta ? 'திறந்த ஷிஃப்ட் இல்லை' : 'No open shift (auto-open disabled)'}
+                {!shiftKnown ? 'Shift status unavailable' : ta ? 'திறந்த ஷிஃப்ட் இல்லை' : 'No open shift (auto-open disabled)'}
               </>
             )}
           </span>
@@ -477,6 +479,7 @@ export const LiveCashierView: React.FC = () => {
         </div>
       </div>
 
+      <LiveShiftOpening />
       {readOnly && (
         <div
           role="status"
@@ -851,7 +854,7 @@ export const LiveCashierView: React.FC = () => {
                 {readOnly
                   ? 'Billing disabled (Preview)'
                   : !isShiftOpen
-                    ? 'No open shift'
+                    ? (shiftKnown ? 'Open shift first' : 'Check shift')
                     : busy
                       ? 'Submitting…'
                       : `Collect ${formatINR(totalPaise)}`}
