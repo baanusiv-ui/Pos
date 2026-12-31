@@ -22,8 +22,28 @@ export function makeCashOrder(state:CashOrderState,scope:{uid:string;branchId:st
 }
 
 export function cashPendingKey(uid:string,branchId:string){return 'express_pending_cash:'+uid+':'+branchId;}
-export function verifiedCashReceipt(order:CheckoutInput,result:any){
- return result?.sale?.id===order.txId&&result.sale.shiftId===order.shiftId&&result.sale.taxPaise===0&&typeof result.sale.billNumber==='string'&&result.sale.billNumber.length>0&&result.sale.totalPaise===order.payments[0]?.amountPaise;
+function validBillNumber(value:unknown):value is string{
+ return typeof value==='string'&&value.length<=300&&value.trim()===value&&value.length>0&&!/^(undefined|null|nan)$/i.test(value)&&!/[\x00-\x1f\x7f]/.test(value);
+}
+
+export function verifiedCashReceipt(order:CheckoutInput,result:any,branchId?:string){
+ const sale=result?.sale;
+ return sale?.id===order.txId
+  &&sale.shiftId===order.shiftId
+  &&sale.taxPaise===0
+  &&validBillNumber(sale.billNumber)
+  &&sale.totalPaise===order.payments[0]?.amountPaise
+  &&(branchId===undefined||sale.branchId===undefined||sale.branchId===branchId)
+  &&(sale.paymentStatus===undefined||sale.paymentStatus==='PAID');
+}
+
+export function verifiedReconciledCash(order:CheckoutInput,result:any,branchId?:string):string|undefined{
+ if(result?.status!=='ACKNOWLEDGED'||result.saleId!==order.txId||!validBillNumber(result.billNumber))return undefined;
+ if(branchId!==undefined&&result.branchId!==undefined&&result.branchId!==branchId)return undefined;
+ if(result.shiftId!==undefined&&result.shiftId!==order.shiftId)return undefined;
+ if(result.totalPaise!==undefined&&result.totalPaise!==order.payments[0]?.amountPaise)return undefined;
+ if(result.paymentStatus!==undefined&&result.paymentStatus!=='PAID')return undefined;
+ return result.billNumber;
 }
 
 /** Across tabs only one cash submission/reconciliation may own the pending key. */

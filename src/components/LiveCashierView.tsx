@@ -30,7 +30,7 @@ import { callCandidateCashier } from '../lib/posApiClient';
 import { billingCategory, displayedProducts } from '../services/menuDisplay';
 import type { Product } from '../types/domain';
 import type {CheckoutInput} from '../engines/sharedCheckoutEngine';
-import {cashPendingKey, makeCashOrder, verifiedCashReceipt, withCashLock} from './liveCashCheckout';
+import {cashPendingKey, makeCashOrder, verifiedCashReceipt, verifiedReconciledCash, withCashLock} from './liveCashCheckout';
 
 interface LiveCartLine {
   product: Product;
@@ -278,6 +278,15 @@ export const LiveCashierView: React.FC = () => {
     }
   }, [live, readOnly, isShiftOpen, activeShift?.id, busy, pendingCash, lines.length, ta, products]);
 
+  const resetAfterConfirmedBill = useCallback(() => {
+    setLines([]);
+    setSelectedLineId(null);
+    setPaymentMode('CASH');
+    setNumpad(createNumpadState());
+    setShowKeypad(false);
+    setSearch('');
+  }, []);
+
   const handleCheckout = useCallback(async () => {
     if (!live || lines.length === 0 || busy || posting.current || pendingCash || !sessionUser || !pendingKey) return;
     if (readOnly || !isShiftOpen || !activeShift?.id || paymentMode!=='CASH') {
@@ -300,17 +309,17 @@ export const LiveCashierView: React.FC = () => {
       localStorage.setItem(pendingKey,serialized);setPendingCash(true);
       const res=await callCandidateCashier(tok,{op:'checkout',shiftId:order.shiftId,input:order});
       const body=await res.json().catch(()=>null);
-      if(!res.ok||body?.ok!==true||!verifiedCashReceipt(order,body.result))throw Error('Checkout not confirmed. Check the original saved bill before collecting again.');
+      if(!res.ok||body?.ok!==true||!verifiedCashReceipt(order,body.result,sessionUser.branchId))throw Error('Checkout not confirmed. Check the original saved bill before collecting again.');
       if(localStorage.getItem(pendingKey)!==serialized)throw Error('Saved order changed. Verify bill history.');
       localStorage.removeItem(pendingKey);setPendingCash(false);
-      setLines([]);setSelectedLineId(null);
+      resetAfterConfirmedBill();
       setFeedback('Cash bill confirmed · '+body.result.sale.billNumber);void live.refresh();
     });} catch(e){setFeedback(e instanceof Error?e.message:'Payment not confirmed. Check the original bill.');}
     finally{posting.current=false;setBusy(false);}
-  },[live,lines,busy,pendingCash,sessionUser,pendingKey,readOnly,isShiftOpen,activeShift?.id,paymentMode,orderType]);
+  },[live,lines,busy,pendingCash,sessionUser,pendingKey,readOnly,isShiftOpen,activeShift?.id,paymentMode,orderType,resetAfterConfirmedBill]);
 
   const checkPendingCash=useCallback(async(retry=false)=>{
-    if(!live||readOnly||!pendingKey||posting.current)return;
+    if(!live||readOnly||!pendingKey||!sessionUser||posting.current)return;
     posting.current=true;setBusy(true);
     try{await withCashLock(pendingKey,async()=>{
      const raw=localStorage.getItem(pendingKey);
@@ -321,20 +330,31 @@ export const LiveCashierView: React.FC = () => {
      const response=await callCandidateCashier(tok,{op:'reconcile',input:order});
      const body=await response.json().catch(()=>null);
      if(!response.ok||body?.ok!==true)throw Error('Original bill status is unavailable. Do not collect cash again.');
-     let billNumber:string|undefined;
-     if(body.result?.status==='ACKNOWLEDGED'&&body.result.saleId===order.txId&&typeof body.result.billNumber==='string')billNumber=body.result.billNumber;
-     else if(body.result?.status==='UNACKNOWLEDGED'){
+     let billNumber=verifiedReconciledCash(order,body.result,sessionUser.branchId);
+     if(!billNumber&&body.result?.status==='UNACKNOWLEDGED'){
       if(!retry){setFeedback('No acknowledged bill found. Retry the original saved cash bill only; do not collect again.');return;}
       const res=await callCandidateCashier(tok,{op:'checkout',shiftId:order.shiftId,input:order});
       const result=await res.json().catch(()=>null);
-      if(res.ok&&result?.ok===true&&verifiedCashReceipt(order,result.result))billNumber=result.result.sale.billNumber;
+      if(res.ok&&result?.ok===true&&verifiedCashReceipt(order,result.result,sessionUser.branchId))billNumber=result.result.sale.billNumber;
      }
      if(!billNumber||localStorage.getItem(pendingKey)!==raw)throw Error('Original bill not confirmed. Keep the saved order and check again.');
-     localStorage.removeItem(pendingKey);setPendingCash(false);setLines([]);setSelectedLineId(null);
+     localStorage.removeItem(pendingKey);setPendingCash(false);resetAfterConfirmedBill();
      setFeedback('Original cash bill confirmed · '+billNumber);void live.refresh();
     });}catch(e){setFeedback(e instanceof Error?e.message:'Cash bill status unavailable.');}
     finally{posting.current=false;setBusy(false);}
-  },[live,readOnly,pendingKey]);
+  },[live,readOnly,pendingKey,sessionUser,resetAfterConfirmedBill]);
+
+  // Reconcile once per pending order/session once register state is ready; never repost automatically.
+  const autoReconcileKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingCash || !pendingKey) { autoReconcileKey.current = null; return; }
+    if (!live || readOnly || !sessionUser || !shiftKnown || busy || posting.current) return;
+    let raw: string | null;
+    try { raw = localStorage.getItem(pendingKey); } catch { return; }
+    if (!raw || autoReconcileKey.current === raw) return;
+    autoReconcileKey.current = raw;
+    void checkPendingCash(false);
+  }, [pendingCash, pendingKey, live, readOnly, sessionUser, shiftKnown, busy, checkPendingCash]);
 
   const handleKeyAction = useCallback(
     (key: string, code?: string) => {
@@ -829,7 +849,37 @@ export const LiveCashierView: React.FC = () => {
             data-testid="cashier-payment-footer"
             className="shrink-0 border-t border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pt-2.5 space-y-2"
           >
-            {pendingCash&&<div role="alert" className="text-xs space-y-1"><p>Pending cash bill. Do not collect again.</p><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash()}>Check original bill</button><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash(true)}>Retry original bill</button></div>}
+            {pendingCash && (
+              <div
+                role="alert"
+                data-testid="pending-cash-recovery"
+                className="flex flex-col gap-2 rounded-xl border border-amber-500 bg-amber-50/90 dark:bg-amber-950/40 p-2.5 text-xs text-amber-950 dark:text-amber-100"
+              >
+                <p className="font-semibold leading-snug">
+                  {ta
+                    ? 'நிலுவை ரொக்க பில். மீண்டும் பணம் வசூலிக்க வேண்டாம்.'
+                    : 'Pending cash bill. Do not collect again.'}
+                </p>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    className="w-full min-h-10 rounded-lg bg-[#6B1D2F] text-white px-3 py-2 font-semibold disabled:opacity-45"
+                    type="button"
+                    disabled={busy || readOnly}
+                    onClick={() => void checkPendingCash(false)}
+                  >
+                    {busy ? 'Checking…' : 'Check original bill'}
+                  </button>
+                  <button
+                    className="w-full min-h-10 rounded-lg border border-amber-700/50 dark:border-amber-400/50 bg-white dark:bg-[#1D1716] text-amber-950 dark:text-amber-100 px-3 py-2 font-medium disabled:opacity-45"
+                    type="button"
+                    disabled={busy || readOnly}
+                    onClick={() => void checkPendingCash(true)}
+                  >
+                    Retry original saved bill
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
                 {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
