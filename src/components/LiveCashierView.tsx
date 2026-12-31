@@ -336,6 +336,18 @@ export const LiveCashierView: React.FC = () => {
     finally{posting.current=false;setBusy(false);}
   },[live,readOnly,pendingKey]);
 
+  // Reconcile once per pending order/session; never repost automatically.
+  const autoReconcileKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingCash || !pendingKey) { autoReconcileKey.current = null; return; }
+    if (!live || readOnly || busy || posting.current) return;
+    let raw: string | null;
+    try { raw = localStorage.getItem(pendingKey); } catch { return; }
+    if (!raw || autoReconcileKey.current === raw) return;
+    autoReconcileKey.current = raw;
+    void checkPendingCash(false);
+  }, [pendingCash, pendingKey, live, readOnly, busy, checkPendingCash]);
+
   const handleKeyAction = useCallback(
     (key: string, code?: string) => {
       if (key === 'Enter') {
@@ -829,7 +841,7 @@ export const LiveCashierView: React.FC = () => {
             data-testid="cashier-payment-footer"
             className="shrink-0 border-t border-[#E6DDD0] dark:border-[#2E2422] bg-white dark:bg-[#1D1716] pt-2.5 space-y-2"
           >
-            {pendingCash&&<div role="alert" className="text-xs space-y-1"><p>Pending cash bill. Do not collect again.</p><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash()}>Check original bill</button><button type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash(true)}>Retry original bill</button></div>}
+            {pendingCash&&<div role="alert" className="text-xs space-y-2 rounded border border-amber-500 p-2"><p>Pending cash bill. Do not collect again.</p><button className="block w-full min-h-10 rounded border border-current px-2 py-2 font-semibold" type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash()}>Check original bill</button><button className="block w-full min-h-10 rounded border border-current px-2 py-2" type="button" disabled={busy||readOnly} onClick={()=>void checkPendingCash(true)}>Retry original saved bill</button></div>}
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
                 {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
