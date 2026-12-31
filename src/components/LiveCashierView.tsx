@@ -26,11 +26,11 @@ import {
   handleNumpadKey,
   type NumpadState,
 } from '../plugins/express-cashier/numpadEngine';
-import { callCandidateCashier } from '../lib/posApiClient';
+import { callCandidateCashier, fetchReleaseStatus } from '../lib/posApiClient';
 import { billingCategory, displayedProducts } from '../services/menuDisplay';
 import type { Product } from '../types/domain';
 import type {CheckoutInput} from '../engines/sharedCheckoutEngine';
-import {cashPendingKey, makeCashOrder, verifiedCashReceipt, verifiedReconciledCash, withCashLock} from './liveCashCheckout';
+import {cashPendingKey, checkRegisterReadiness, makeCashOrder, verifiedCashReceipt, verifiedReconciledCash, withCashLock} from './liveCashCheckout';
 
 interface LiveCartLine {
   product: Product;
@@ -75,6 +75,8 @@ export const LiveCashierView: React.FC = () => {
   const posting=useRef(false);
   const pendingKey=sessionUser?cashPendingKey(sessionUser.uid,sessionUser.branchId):null;
   const [pendingCash,setPendingCash]=useState(false);
+  const [registerReady, setRegisterReady] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [registerError, setRegisterError] = useState<string>('');
   useEffect(()=>{try{setPendingCash(!!pendingKey&&!!localStorage.getItem(pendingKey));}catch{setPendingCash(true);}},[pendingKey]);
 
   const canMutate = live?.canMutate === true;
@@ -287,6 +289,43 @@ export const LiveCashierView: React.FC = () => {
     setSearch('');
   }, []);
 
+  const verifyRegisterReadiness = useCallback(async () => {
+    if (!live || readOnly || !isShiftOpen || !sessionUser) {
+      setRegisterReady('error');
+      setRegisterError('');
+      return;
+    }
+    setRegisterReady('checking');
+    setRegisterError('');
+    try {
+      const tok = await live.token();
+      if (!tok) {
+        setRegisterReady('error');
+        setRegisterError('Session expired (HTTP 401). Sign out and continue with Google again. No payment was posted.');
+        return;
+      }
+      const check = await checkRegisterReadiness(
+        () => callCandidateCashier(tok, { op: 'state' }),
+        { wake: () => fetchReleaseStatus(), maxAttempts: 3 },
+      );
+      if (check.ready) {
+        setRegisterReady('ready');
+        setRegisterError('');
+      } else {
+        setRegisterReady('error');
+        setRegisterError(check.message);
+      }
+    } catch {
+      setRegisterReady('error');
+      setRegisterError('Unable to verify register readiness. Retry shortly. No payment was posted.');
+    }
+  }, [live, readOnly, isShiftOpen, sessionUser]);
+
+  useEffect(() => {
+    if (!live || readOnly || !shiftKnown || !isShiftOpen || !sessionUser) return;
+    void verifyRegisterReadiness();
+  }, [live, readOnly, shiftKnown, isShiftOpen, sessionUser, activeShift?.id, verifyRegisterReadiness]);
+
   const handleCheckout = useCallback(async () => {
     if (!live || lines.length === 0 || busy || posting.current || pendingCash || !sessionUser || !pendingKey) return;
     if (readOnly || !isShiftOpen || !activeShift?.id || paymentMode!=='CASH') {
@@ -297,11 +336,19 @@ export const LiveCashierView: React.FC = () => {
     try {await withCashLock(pendingKey,async()=>{
       if(localStorage.getItem(pendingKey)){setPendingCash(true);throw Error('Check the original cash bill before collecting again.');}
       const tok = await live.token();
-      if (!tok) throw Error('Session expired.');
-      const stateResponse=await callCandidateCashier(tok,{op:'state'});
-      const stateBody=await stateResponse.json().catch(()=>null);
-      if(!stateResponse.ok||stateBody?.ok!==true)throw Error('Register not ready. No payment was posted.');
-      const order=makeCashOrder(stateBody.result,{uid:sessionUser.uid,branchId:sessionUser.branchId,shiftId:activeShift.id},lines,orderType,crypto.randomUUID());
+      if (!tok) throw Error('Session expired (HTTP 401). Sign out and continue with Google again. No payment was posted.');
+      const stateCheck = await checkRegisterReadiness(
+        () => callCandidateCashier(tok, { op: 'state' }),
+        { maxAttempts: 2 },
+      );
+      if (!stateCheck.ready) {
+        setRegisterReady('error');
+        setRegisterError(stateCheck.message);
+        throw Error(stateCheck.message);
+      }
+      setRegisterReady('ready');
+      setRegisterError('');
+      const order=makeCashOrder(stateCheck.result,{uid:sessionUser.uid,branchId:sessionUser.branchId,shiftId:activeShift.id},lines,orderType,crypto.randomUUID());
       const serialized=JSON.stringify(order);
       // Re-read the scoped pending record immediately before posting. Preserve
       // the exact signed quote and transaction ID through a lost response.
@@ -880,6 +927,23 @@ export const LiveCashierView: React.FC = () => {
                 </div>
               </div>
             )}
+            {!readOnly && isShiftOpen && !pendingCash && registerReady === 'error' && registerError && (
+              <div
+                role="alert"
+                data-testid="register-readiness-error"
+                className="flex flex-col gap-2 rounded-xl border border-red-400 bg-red-50/90 dark:bg-red-950/40 p-2.5 text-xs text-red-950 dark:text-red-100"
+              >
+                <p className="leading-snug font-medium">{registerError}</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void verifyRegisterReadiness()}
+                  className="w-full min-h-9 rounded-lg border border-red-600/40 bg-white dark:bg-[#1D1716] px-3 py-1.5 font-semibold disabled:opacity-45"
+                >
+                  Recheck register
+                </button>
+              </div>
+            )}
             <div className="flex items-baseline justify-between">
               <span className="text-xs font-medium text-[#6B5D57] dark:text-[#B6A9A2]">
                 {ta ? 'செலுத்த வேண்டிய மொத்தம்' : 'Payable Total'}
@@ -948,7 +1012,7 @@ export const LiveCashierView: React.FC = () => {
                 </button>
               <button
                 type="button"
-                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy || pendingCash}
+                disabled={readOnly || !isShiftOpen || lines.length === 0 || busy || pendingCash || registerReady !== 'ready'}
                 onClick={() => void handleCheckout()}
                 className="min-h-[44px] lg:min-w-[130px] flex-1 rounded-xl bg-[#1E4D3B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
               >
@@ -957,9 +1021,13 @@ export const LiveCashierView: React.FC = () => {
                   ? 'Billing disabled (Preview)'
                   : !isShiftOpen
                     ? (shiftKnown ? 'Open shift first' : 'Check shift')
-                    : busy
-                      ? 'Submitting…'
-                      : `Collect cash ${formatINR(totalPaise)}`}
+                    : registerReady === 'checking'
+                      ? 'Checking register…'
+                      : registerReady === 'error'
+                        ? 'Register not ready'
+                        : busy
+                          ? 'Submitting…'
+                          : `Collect cash ${formatINR(totalPaise)}`}
               </button>
               </div>
             </div>
