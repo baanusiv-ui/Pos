@@ -10,3 +10,13 @@ describe('WhatsApp production draft owner screen',()=>{
  it('rejects duplicate references, invalid measurements and posting-enabled payloads',()=>{expect(validatedWaBatchDrafts(ready([draft,draft]))).toBeNull();expect(validatedWaBatchDrafts(ready([{...draft,actualQty:900}]))).toBeNull();expect(validatedWaBatchDrafts({...ready([draft]),postingEnabled:true})).toBeNull();});
  it('distinguishes disabled and unavailable from an empty ready inbox',()=>{expect(validatedWaBatchDrafts({status:'disabled',drafts:[]})).toBeNull();expect(validatedWaBatchDrafts(ready([]))).toEqual([]);});
 });
+
+it('accepts only the exact draft and balanced FIFO review',async()=>{
+ const {validatedWaBatchReview}=await import('./WaBatchDraftInbox');
+ const d=validatedWaBatchDrafts(ready([draft]))![0];
+ const review={...draft,status:'review_only',postingEnabled:false,recipeId:'recipe',recipeVersion:2,rawCostPaise:1500,wasteCostPaise:150,outputValuePaise:1350,journalDebitPaise:1500,journalCreditPaise:1500,consumed:[{lotId:'lot',ingredientId:'powder',quantity:100,costPaise:1500}]};
+ expect(validatedWaBatchReview(review,d)).toMatchObject({recipeVersion:2,rawCostPaise:1500});
+ expect(validatedWaBatchReview({...review,actualQty:449},d)).toBeNull();
+ expect(validatedWaBatchReview({...review,journalCreditPaise:1499},d)).toBeNull();
+ expect(validatedWaBatchReview({...review,postingEnabled:true},d)).toBeNull();
+});
