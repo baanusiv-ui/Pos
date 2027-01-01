@@ -166,6 +166,7 @@ export type OwnerAdminOp =
   | 'sheetPull'
   | 'waBatchDrafts'
   | 'waBatchReview'
+  | 'waBatchConfirm'
   | 'recipeDraftSnapshot'
   | 'recipeCosting'
   | 'receiptDeliverySummary'

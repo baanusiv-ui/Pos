@@ -20,3 +20,12 @@ it('accepts only the exact draft and balanced FIFO review',async()=>{
  expect(validatedWaBatchReview({...review,journalCreditPaise:1499},d)).toBeNull();
  expect(validatedWaBatchReview({...review,postingEnabled:true},d)).toBeNull();
 });
+
+it('requires explicit server release plus exact signed review before allowing save',async()=>{
+ const {validatedWaBatchReview}=await import('./WaBatchDraftInbox');
+ const d=validatedWaBatchDrafts(ready([draft]))![0];
+ const r={...draft,status:'review_only',postingEnabled:false,recipeId:'recipe',recipeVersion:2,rawCostPaise:1500,wasteCostPaise:150,outputValuePaise:1350,journalDebitPaise:1500,journalCreditPaise:1500,consumed:[{lotId:'lot',ingredientId:'powder',quantity:100,costPaise:1500}],confirmationAvailable:true,reviewToken:'1798778000:'+'a'.repeat(64),snapshotHash:'b'.repeat(64)};
+ expect(validatedWaBatchReview(r,d)?.confirmationAvailable).toBe(true);
+ expect(validatedWaBatchReview({...r,reviewToken:'bad'},d)?.confirmationAvailable).toBe(false);
+ expect(validatedWaBatchReview({...r,confirmationAvailable:false},d)?.reviewToken).toBeUndefined();
+});
