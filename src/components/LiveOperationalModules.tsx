@@ -1,3 +1,4 @@
+import {WaBatchDraftInbox} from './WaBatchDraftInbox';
 import { ledgerView, type LedgerScope } from '../services/ledgerView';
 import { canAccessModule } from '../utils/rbac';
 import {LiveShiftOpening} from './LiveShiftOpening';
@@ -1308,6 +1309,7 @@ export const LiveProductionView: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader title="Production & Semi-Finished" subtitle="Server-gated premix FIFO production status" onRefresh={() => void live.refresh()} loading={live.loading} />
+      {live.role==='OWNER'&&!live.previewReadOnly&&<WaBatchDraftInbox token={live.token}/>}
       {live.role==='OWNER'?<PremixFifoReview readOnly={live.previewReadOnly} command={async(op,input)=>{
         const token=await live.token();
         if(!token)throw Error('Sign in again with Google.');
