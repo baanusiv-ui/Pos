@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {cashPendingKey,makeCashOrder,verifiedCashReceipt,verifiedReconciledCash,withCashLock} from './liveCashCheckout';
+import {cashPendingKey,checkRegisterReadiness,formatRegisterError,isTransientRegisterStatus,makeCashOrder,verifiedCashReceipt,verifiedReconciledCash,withCashLock} from './liveCashCheckout';
 import type {Product} from '../types/domain';
 const p={id:'hot_ginger',name:'Ginger Tea',available:true,pricePaise:1700,taxRatePercent:0,taxInclusive:true,inventoryTracking:'FIFO',recipeId:'bom_hot_ginger_v1'} as Product;
 const scope={uid:'owner',branchId:'branch_valayapatty',shiftId:'shift'};
@@ -55,5 +55,42 @@ describe('cross-tab cash submission lock',()=>{
   vi.stubGlobal('navigator',{locks:{request:vi.fn(async(_key,_options,callback)=>callback({name:'scope'}))}});
   try{expect(await withCashLock('scope',action)).toBe('ok');expect(action).toHaveBeenCalledTimes(1);}
   finally{vi.unstubAllGlobals();}
+ });
+});
+
+describe('register readiness and actionable errors',()=>{
+ it('formats actionable errors with exact HTTP status and backend code',()=>{
+  expect(formatRegisterError(401)).toContain('HTTP 401');
+  expect(formatRegisterError(403,'REGISTER_ACCESS')).toContain('REGISTER_ACCESS');
+  expect(formatRegisterError(409,'REGISTER_POLICY')).toContain('GST');
+  expect(formatRegisterError(409,'REGISTER_STOCK')).toContain('Inventory');
+  expect(formatRegisterError(409,'REGISTER_SHIFT')).toContain('Active shift');
+  expect(formatRegisterError(503)).toContain('waking up');
+  expect(isTransientRegisterStatus(502)).toBe(true);
+  expect(isTransientRegisterStatus(503)).toBe(true);
+  expect(isTransientRegisterStatus(409)).toBe(false);
+  expect(isTransientRegisterStatus(403)).toBe(false);
+ });
+ it('retries transient 503 wake-up errors and fails closed on 409 without retrying',async()=>{
+  const wake=vi.fn().mockResolvedValue(undefined);
+  const delay=vi.fn().mockResolvedValue(undefined);
+  const fetchState=vi.fn()
+   .mockResolvedValueOnce(Response.json({ok:false},{status:503}))
+   .mockResolvedValueOnce(Response.json({ok:true,result:{revision:'rev-1'}}));
+  const ok=await checkRegisterReadiness(fetchState,{wake,delay,maxAttempts:3});
+  expect(ok.ready).toBe(true);
+  expect(wake).toHaveBeenCalledTimes(1);
+  expect(fetchState).toHaveBeenCalledTimes(2);
+  expect(delay).toHaveBeenCalledTimes(1);
+
+  const policyFail=vi.fn().mockResolvedValue(Response.json({ok:false,code:'REGISTER_POLICY'},{status:409}));
+  const denied=await checkRegisterReadiness(policyFail,{delay,maxAttempts:3});
+  expect(denied.ready).toBe(false);
+  if(!denied.ready){
+   expect(denied.status).toBe(409);
+   expect(denied.code).toBe('REGISTER_POLICY');
+   expect(denied.message).toContain('HTTP 409 · REGISTER_POLICY');
+  }
+  expect(policyFail).toHaveBeenCalledTimes(1);
  });
 });
